@@ -11,6 +11,7 @@ import { TextField } from "@/components/ui/text-field";
 import { signInAction } from "@/lib/auth/actions";
 import type { SignInResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
+import { useHydrated } from "@/lib/use-hydrated";
 import { validateSignIn, type FieldErrors, type SignInField } from "@/lib/validation";
 
 interface LoginFormProps {
@@ -25,6 +26,7 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
   const [errors, setErrors] = useState<FieldErrors<SignInField>>({});
   const [formError, setFormError] = useState<MessageKey | null>(initialError);
   const [isPending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   function handleEmailChange(value: string) {
     setEmail(value);
@@ -69,7 +71,7 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
 
   return (
     <div className="flex flex-col">
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
         <TextField
           id="login-email"
           name="email"
@@ -131,6 +133,7 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
           loading={isPending}
           loadingText={t("login.submitting")}
           className="mt-1"
+          disabled={!hydrated}
         >
           {t("login.submit")}
         </ActionButton>

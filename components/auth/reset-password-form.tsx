@@ -12,6 +12,7 @@ import { PasswordField } from "@/components/ui/password-field";
 import { updatePasswordAction } from "@/lib/auth/actions";
 import type { UpdatePasswordResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   validateResetPassword,
   type FieldErrors,
@@ -28,6 +29,7 @@ export function ResetPasswordForm() {
   const [formError, setFormError] = useState<MessageKey | null>(null);
   const [succeeded, setSucceeded] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   // After a successful update the recovery session is a normal session, so the
   // user can go straight to their home page.
@@ -90,7 +92,7 @@ export function ResetPasswordForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <PasswordField
           id="reset-password"
@@ -140,6 +142,7 @@ export function ResetPasswordForm() {
         loading={isPending}
         loadingText={t("reset.submitting")}
         className="mt-1"
+        disabled={!hydrated}
       >
         {t("reset.submit")}
       </ActionButton>

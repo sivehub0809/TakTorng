@@ -9,6 +9,7 @@ import { TextField } from "@/components/ui/text-field";
 import { requestPasswordResetAction } from "@/lib/auth/actions";
 import type { EmailActionResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
+import { useHydrated } from "@/lib/use-hydrated";
 import { validateEmailInput, type EmailField, type FieldErrors } from "@/lib/validation";
 
 export function ForgotPasswordForm() {
@@ -17,6 +18,7 @@ export function ForgotPasswordForm() {
   const [formError, setFormError] = useState<MessageKey | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   function handleEmailChange(value: string) {
     setEmail(value);
@@ -58,7 +60,7 @@ export function ForgotPasswordForm() {
 
   return (
     <div className="flex flex-col">
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
         <TextField
           id="forgot-email"
           name="email"
@@ -87,6 +89,7 @@ export function ForgotPasswordForm() {
           loading={isPending}
           loadingText={t("forgot.submitting")}
           className="mt-1"
+          disabled={!hydrated}
         >
           {t("forgot.submit")}
         </ActionButton>

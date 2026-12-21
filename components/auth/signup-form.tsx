@@ -12,6 +12,7 @@ import { TextField, type HintTone } from "@/components/ui/text-field";
 import { checkUsernameAction, signUpAction } from "@/lib/auth/actions";
 import type { SignUpResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   sanitizeUsernameInput,
   validateSignUp,
@@ -50,6 +51,7 @@ export function SignupForm() {
   const [formError, setFormError] = useState<MessageKey | null>(null);
   const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>({ state: "idle" });
   const [isPending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   const username = values.username;
 
@@ -186,7 +188,7 @@ export function SignupForm() {
 
   return (
     <div className="flex flex-col">
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
         <TextField
           id="signup-name"
           name="name"
@@ -272,6 +274,7 @@ export function SignupForm() {
           loading={isPending}
           loadingText={t("signup.submitting")}
           className="mt-1"
+          disabled={!hydrated}
         >
           {t("signup.submit")}
         </ActionButton>
