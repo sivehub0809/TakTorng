@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+/* ========================================================================== */
+/* Design tokens — light (default)                                            */
+/* Components never hardcode colors; they only use these tokens via Tailwind. */
+/* ========================================================================== */
+:root {
+  color-scheme: light;
+
+  --background: #ffffff;
+  --surface: #f4f4f5;
+  --page: #f4f4f5;
+
+  --foreground: #18181b;
+  --muted: #71717a;
+  --border: #e4e4e7;
+  --field-border: #e4e4e7;
+
+  --primary: #3390ec;
+  --primary-hover: #2a80d8;
+  --primary-foreground: #ffffff;
+  --ring: #3390ec;
+
+  --danger: #dc2626;
+  --success: #15803d;
+  --warning: #b45309;
+
+  --glow-from: #b9d9ff;
+  --glow-to: #ffffff;
+
+  --splash: #ffffff;
+
+  --font-stack:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+/* ========================================================================== */
+/* Design tokens — dark (follows the operating system)                        */
+/* ========================================================================== */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --background: #0f131a;
+    --surface: #1a212c;
+    --page: #07090d;
+
+    --foreground: #f4f4f5;
+    --muted: #9ba3b0;
+    --border: #262e3b;
+    --field-border: #2b3442;
+
+    --primary: #3390ec;
+    --primary-hover: #4a9df0;
+    --primary-foreground: #ffffff;
+    --ring: #6cb2f7;
+
+    --danger: #f87171;
+    --success: #4ade80;
+    --warning: #fbbf24;
+
+    --glow-from: #1e528f;
+    --glow-to: #0f131a;
+
+    --splash: #0f131a;
+  }
+}
+
+/* Expose the tokens as Tailwind utilities: bg-background, text-foreground, … */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-page: var(--page);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-field-border: var(--field-border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-splash: var(--splash);
+  --font-sans: var(--font-stack);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--page);
+    color: var(--foreground);
+    font-family: var(--font-stack);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* 16px minimum on every field keeps iOS Safari from zooming on focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button,
+  a,
+  input,
+  label {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Press feedback: interactive motion is limited to transform/opacity, <250ms. */
+  .press {
+    transition-property: transform, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .press:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.97);
+  }
+
+  /* Soft blue gradient circle behind the logo at the top of the login screen. */
+  .glow-circle {
+    background-image: radial-gradient(circle at 50% 42%, var(--glow-from) 0%, var(--glow-to) 72%);
+  }
+
+  /* Splash fade-out (opacity only, 200ms). */
+  .splash-fade {
+    transition-property: opacity;
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* Password strength bars fill via transform only (200ms). */
+  .strength-bar {
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition-property: transform;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .strength-bar[data-filled="true"] {
+    transform: scaleX(1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .press,
+    .splash-fade,
+    .strength-bar {
+      transition: none;
+    }
+
+    .press:active:not(:disabled):not([aria-disabled="true"]) {
+      transform: none;
+    }
+  }
+}

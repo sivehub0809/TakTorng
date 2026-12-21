@@ -1,0 +1,227 @@
+# TakTorng — Authentication UI
+
+Mobile-first authentication screens and auth logic for **TakTorng**, built with Next.js 16 (App Router, Turbopack), Tailwind CSS v4, and Supabase Auth (`@supabase/ssr`). This build is scoped to auth only: the home page is a placeholder that greets the signed-in user and offers logout.
+
+## Screens and routes
+
+| Route | Access | What it does |
+| --- | --- | --- |
+| `/` | Signed in only | Placeholder home: greeting with display name + `@username`, working logout button. |
+| `/login` | Signed out only | Email + password sign in, eye toggle, inline errors, "Forgot password?" and "Create account" links. Shows an inline "link expired" message when Supabase bounces back with `?error=link`. |
+| `/signup` | Signed out only | Name, username (debounced live availability check), email, password with live strength hint, confirm password. |
+| `/check-email` | Public | "Check your email" screen showing the address the link was sent to, a resend button with a 60-second countdown, back-to-login and start-over links. |
+| `/forgot-password` | Signed out only | Requests a password reset email. Always shows the same neutral success message, whether or not the address has an account. |
+| `/reset-password` | Signed in only | Set a new password (with strength hint and confirm field). After success it auto-redirects to `/`. |
+| `/terms`, `/privacy` | Public | Placeholder legal pages linked from signup. |
+| `/auth/confirm` | Route handler | Verifies signup email links → redirects to `/` (failure → `/login?error=link`). |
+| `/auth/recovery` | Route handler | Verifies password-recovery links → redirects to `/reset-password` (failure → `/forgot-password?error=link`). |
+
+Route protection lives in `proxy.ts`: signed-in users visiting `/login`, `/signup` or `/forgot-password` are redirected to `/`, and signed-out users visiting `/` or `/reset-password` are redirected to `/login`. The check always asks the Auth server (`supabase.auth.getUser()`), never trusting the raw cookie.
+
+## Requirements
+
+- Node.js 20.9 or newer (Next.js 16 requirement)
+- A Supabase project (hosted, or local via the Supabase CLI)
+
+## Setup
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy `.env.example` to `.env.local` and fill in the two values from **Supabase Dashboard → Project Settings → API**:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon / publishable key>
+```
+
+- Only the public **anon** key is used anywhere in this app. Never add a service role key.
+- `NEXT_PUBLIC_*` values are inlined into the browser bundle, so set them **before** `npm run build` (the production server also reads them at runtime).
+- If either value is missing, the whole app shows a friendly full-screen setup message instead of failing.
+- `.env.local` is git-ignored.
+
+### 3. Apply the database migration
+
+The single migration at `supabase/migrations/20261220000000_auth_profiles.sql` creates:
+
+- **`public.profiles`** — `id` (uuid, primary key, references `auth.users` with `on delete cascade`), `username` (unique, lowercase, `^[a-z0-9_]{3,20}$`), `display_name` (1–50 characters, trimmed), `created_at`.
+- **Row Level Security** — any authenticated user can read all profiles; a user can insert or update only their own row. The `anon` role has no direct table access.
+- **Profile creation on signup** — trigger `on_auth_user_created` on `auth.users` calls `public.handle_new_user()`, which copies `username` and `display_name` out of the signup metadata into `public.profiles` in the same transaction as the user insert. That makes profile creation atomic, and it works even when email confirmation is on and the new user has no session yet (RLS would block a client-side insert then).
+- **Username availability check** — `public.is_username_available(candidate text)` is a `security definer` SQL function executable by `anon` and `authenticated`. It lets the signup screen check `public.profiles` without exposing any rows to anonymous visitors. It returns `true` only for a well-formed, unused username.
+
+Apply it either way:
+
+```bash
+# Supabase CLI, with the project linked
+supabase db push
+```
+
+or paste the contents of the file into **Supabase Dashboard → SQL Editor** and run it. All statements are written to be safely re-runnable.
+
+> Note: Supabase's default `public` schema grants would expose new tables to `anon` through the Data API, so the migration explicitly revokes table access from `public`/`anon` and grants `select, insert, update` to `authenticated` only.
+
+### 4. Configure Supabase Auth
+
+In **Authentication → URL Configuration**:
+
+- **Site URL**: your app origin (`http://localhost:3000` in development, `https://your-domain` in production).
+- **Redirect URLs** — add all four:
+  - `http://localhost:3000/auth/confirm`
+  - `http://localhost:3000/auth/recovery`
+  - `https://your-domain/auth/confirm`
+  - `https://your-domain/auth/recovery`
+
+  The app sends `emailRedirectTo = <origin>/auth/confirm` on signup/resend and `redirectTo = <origin>/auth/recovery` on password reset. Anything not on this allow-list is ignored by Supabase and replaced with the Site URL.
+
+In **Authentication → Sign In / Providers → Email**:
+
+- Keep **Email** enabled and **Confirm email** turned on. That is what produces the signup → check-email → verify → login flow this app is built around. (If you turn confirmation off, signup simply signs the user in and lands on `/`.)
+
+**Email templates** (`Authentication → Email Templates`):
+
+- **Default templates work unchanged.** Supabase redirects to `emailRedirectTo` with `?code=…`; `@supabase/ssr` keeps the PKCE verifier in a cookie, so the link only works in the same browser that started the signup or reset.
+- **Recommended for links that work on any device:** edit the two templates so the link points at the app's callback routes with the token hash instead of the default confirmation URL:
+
+  Confirm sign up:
+
+  ```html
+  <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">Confirm your email</a>
+  ```
+
+  Reset password:
+
+  ```html
+  <a href="{{ .SiteURL }}/auth/recovery?token_hash={{ .TokenHash }}&type=recovery">Reset password</a>
+  ```
+
+  Both templates must keep `Site URL` pointed at the real app origin (or replace `{{ .SiteURL }}` with your production URL). With these links the route handlers verify the token on the server (`verifyOtp({ token_hash, type })`), set the session cookies, and redirect. `type=signup` is also accepted for confirmation links.
+
+  If you change the link text, leave the `href` intact. On newer Supabase free projects the built-in email service does not allow template edits (custom SMTP is required); in that case stay on the default templates and open links in the same browser.
+
+**Email delivery — read before testing with real inboxes:**
+
+- Supabase's **built-in SMTP service is a demo-only sender**. It only delivers to addresses of your Supabase organization's team members (other addresses fail with "Email address not authorized") and it is limited to **2 emails per hour** on every plan. When the quota is spent, signup / resend / password reset return `429 over_email_send_rate_limit`.
+- For real users (and for testing with any inbox), configure **custom SMTP** in **Authentication → Emails → SMTP Settings** (Resend, Brevo, SendGrid, AWS SES, Postmark, ZeptoMail, …), then raise the email rate limit if needed. With the SMTP settings saved, Supabase sends to every address and the limit becomes 30/hour by default.
+- The app reports these cases inline: `429` → "Too many attempts. Please wait a moment and try again."; sender failures such as an unauthorized recipient → "We couldn't send the email right now. Please try again in a moment." (instead of blaming the username or showing a generic error).
+
+### 5. Logo
+
+`<Logo />` (`components/logo.tsx`) loads **`/logo.svg`**, and `public/logo.svg` is included: the TakTorng mark on a transparent background (a 512 px PNG embedded in an SVG wrapper so it renders cleanly in light and dark mode and works as the favicon too). To swap it later, replace `public/logo.svg` with any square SVG. If the file is ever missing, every logo spot renders a neutral placeholder box of the same size. The brand name comes from the `app.name` translation key.
+
+### 6. Run
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000.
+
+Production:
+
+```bash
+npm run build
+npm run start
+```
+
+Make sure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set in the environment when building.
+
+## Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Development server (Turbopack). |
+| `npm run build` | Production build. |
+| `npm run start` | Serve the production build. |
+| `npm run typecheck` | `tsc --noEmit`. |
+
+## How the auth logic works
+
+- **Server Actions** (`lib/auth/actions.ts`) — every mutation is a server action that re-validates its input with the shared rules in `lib/validation.ts` (the same rules drive the inline client-side errors) and returns `{ ok, fieldErrors?, formError? }` where errors are translation keys:
+  - `signUpAction` — checks username availability through the RPC, calls `signUp` with `{ username, display_name }` metadata (the DB trigger creates the profile), and maps failures to inline field errors: `emailInUse` for duplicates (Supabase's obfuscated placeholder user with no identities, or `user_already_exists`/`email_exists`), `usernameTaken` when the trigger rejects a username claimed between the live check and submit, `passwordWeak`, rate limits.
+  - `signInAction` — wrong email and wrong password both return the same generic "Incorrect email or password" message; nothing indicates which part was wrong. Unconfirmed accounts get a specific message with a link to `/check-email` for resending.
+  - `signOutAction` — signs out on the server, clearing the session cookies.
+  - `resendVerificationAction`, `requestPasswordResetAction` — always report neutral success for non-rate-limit outcomes so the screens can't be used to probe which addresses exist.
+  - `updatePasswordAction` — confirms a real session exists first, maps `same_password` to an inline error under the new password field, and rate limits.
+  - `checkUsernameAction` — live availability for the signup form.
+- **Signup form** (`components/auth/signup-form.tsx`) — username input is sanitized to lowercase `[a-z0-9_]`, the availability check is debounced (450 ms), and stale responses are ignored. Password strength is computed live (`lib/password-strength.ts`): a 4-segment bar plus a hint ("Weak password", "Fair password", "Good password", "Strong password"); under 8 characters the hint says "Use at least 8 characters."
+- **Resend countdown** (`components/auth/resend-verification.tsx`) — 60-second countdown based on a target timestamp (so it stays accurate across rerenders), disabled button until it expires, then a working resend that reports success inline.
+- **Email callbacks** (`lib/auth/callback.ts`, used by `app/auth/confirm/route.ts` and `app/auth/recovery/route.ts`) — accept both `?code=…` (default templates / PKCE) and `?token_hash=…&type=…` (custom templates). Cookies and no-cache headers are copied onto the redirect response. Invalid, expired, reused or missing-link parameters redirect to the failure URL with an inline message; destination paths are fixed local paths, so the callbacks cannot be used as an open redirect.
+- **Splash** (`components/splash.tsx`) — shown only while the real session check (`supabase.auth.getUser()`) is running, capped at 1 second, fades out with a 200 ms opacity transition, and is skipped for the rest of the tab session via `sessionStorage["taktorng:splash-shown"]`. With `prefers-reduced-motion: reduce` it shows the static logo and is removed without a fade.
+- **Missing config** — `app/layout.tsx` checks the env vars on the server; when they are missing it renders only `components/config-missing.tsx` (a friendly full-screen message) and skips the auth pages and route guards. `app/layout.tsx` is `force-dynamic`, so runtime env, cookies, and redirects are evaluated per request.
+
+## Project structure
+
+```
+app/
+  layout.tsx                  root layout, metadata, config check, splash mount
+  globals.css                 design tokens (light/dark), theme mapping, motion classes
+  page.tsx                    home placeholder (protected)
+  (auth)/
+    layout.tsx                shared auth-column wrapper
+    login/page.tsx            /login
+    signup/page.tsx           /signup
+    check-email/page.tsx      /check-email
+    forgot-password/page.tsx  /forgot-password
+    reset-password/page.tsx   /reset-password
+  terms/page.tsx              /terms placeholder
+  privacy/page.tsx            /privacy placeholder
+  auth/
+    confirm/route.ts          signup / email confirmation callback
+    recovery/route.ts         password recovery callback
+components/
+  logo.tsx                    /logo.svg with neutral placeholder fallback
+  splash.tsx                  first-load splash overlay
+  config-missing.tsx          friendly full-screen message when keys are missing
+  auth/                       login, signup, forgot/reset password, resend, logout, header, strength bar
+  ui/                         action button, text field, password field, form message, icons
+lib/
+  auth/actions.ts             server actions
+  auth/callback.ts            shared callback handler
+  auth/origin.ts              public origin of the current request
+  auth/types.ts               action result types
+  password-strength.ts        strength scoring
+  validation.ts               shared validation + input sanitizers
+  i18n.ts                     t(key, vars) from messages/en.json
+  supabase/config.ts          env reading / validation (anon key only)
+  supabase/client.ts          browser client singleton
+  supabase/server.ts          server client bound to Next cookies
+messages/en.json              every user-facing string (en only)
+proxy.ts                      route guards (Next.js 16 middleware)
+supabase/migrations/20261220000000_auth_profiles.sql
+public/logo.svg               TakTorng mark (transparent, 512px PNG in an SVG wrapper)
+```
+
+## Design and accessibility notes
+
+- **Tokens:** all colors are CSS custom properties in `app/globals.css`, exposed as Tailwind utilities via `@theme inline`. Components use tokens only (`bg-surface`, `text-primary`, …) and never hardcode colors. Dark mode follows the operating system (`prefers-color-scheme: dark`). Core tokens: primary `#3390ec`, surface `#f4f4f5`, background `#ffffff` (light); dark uses a near-black panel `#0f131a` on a `#07090d` page with `#1a212c` surfaces.
+- **Layout:** mobile-first, a `max-w-md` column at `100dvh`. On desktop the white column is centered over a soft gray page with 1px borders. The login screen has a soft radial glow circle behind the logo. No logo or icon is copied from Telegram — icons are small generic SVGs in `components/ui/icons.tsx`.
+- **Touch targets:** inputs and primary buttons are 48 px tall (fields are fully rounded pills); icon buttons (password eye toggle, back arrow) are 44×44 px; text links have at least a 44 px tall hit area where they are standalone controls. Inputs use a 16 px font on every screen so iOS Safari and Android Chrome don't zoom on focus.
+- **Motion:** interactive elements use the `.press` class — `transform` and `opacity` only, 150 ms, pressing scales to `0.97`. Splash fade is a 200 ms opacity transition; strength bars animate `transform` in 200 ms. `prefers-reduced-motion: reduce` disables all of it. Nothing animates longer than 250 ms.
+- **Forms and errors:** errors show inline under the relevant field (`id="<field>-message"`, referenced by `aria-describedby`) with `role="alert"`; form-level feedback uses `role="alert"` for errors and `role="status"` for success. Buttons show a spinner + label while pending and are disabled during submit. No `alert()` anywhere.
+- **Translations:** all user-facing text lives in `messages/en.json` (flat keys) and is read through `t()` from `lib/i18n.ts`, including `app.name` ("TakTorng"), validation messages, and error messages. No user-facing string is hardcoded in components.
+
+## Manual test checklist
+
+1. **Signup → verify → login → logout:** create an account, land on `/check-email`, open the link from the email, arrive at `/` with "Hi, <name>" and `@username`. Log out → `/login`. Visiting `/` or `/reset-password` while signed out redirects to `/login`; visiting `/login`, `/signup`, or `/forgot-password` while signed in redirects to `/`.
+2. **Two accounts + wrong password:** with two accounts, a wrong password shows the inline generic error ("Incorrect email or password."); a non-existent email shows the same message. An unconfirmed account shows the confirmation message with a link to resend.
+3. **Taken username:** typing a taken username shows the inline error during the live check; submitting a username claimed in the meantime is still rejected inline by the server action.
+4. **Duplicate email:** signing up again with an existing email shows the inline email error and does not create a third user.
+5. **Resend:** the resend button counts down 60 seconds, then can be pressed and reports success (subject to Supabase's own email rate limits).
+6. **Forgot / reset password:** request a reset for a real and a non-existent address (same neutral message); open the recovery link, arrive at `/reset-password`, try an empty/short/mismatched password (inline errors), the same password as the current one (server inline error), then a valid new one → success panel → auto-redirect to `/`; old password fails, new password works.
+7. **Expired or reused links:** opening `/auth/confirm` or `/auth/recovery` with a bad, expired, or missing token lands on `/login?error=link` or `/forgot-password?error=link` with an inline message.
+8. **Mobile:** on iOS Safari and Android Chrome, focusing any input does not zoom the page, nothing overflows horizontally.
+9. **Dark mode and desktop:** switch the OS between light and dark — every screen follows; on a desktop width the column is centered on the gray page.
+10. **Missing keys:** temporarily rename `.env.local` and reload — the friendly setup message is shown instead of errors.
+11. **Splash:** a fresh tab shows the splash (logo + brand name) only while the session check runs, capped at about 1 second; a reload in the same tab does not show it again.
+
+## Verification status and limitations
+
+- `npm run typecheck` and `npm run build` pass (all routes dynamic).
+- The full flow above was exercised end-to-end in a real Chrome browser against a local mock Supabase server (Auth + the few PostgREST endpoints the app uses), covering signup, both callback link styles, login/logout, resend countdown, duplicate/taken username, password reset (including same-password and expired links), dark mode, desktop and mobile layouts, reduced motion, and splash timing. That mock lived outside the repository and is not part of the project.
+- **Against the live Supabase project** (`hjfophaneotndhcubuag`): the publishable key is wired in `.env.local`, the migration is applied (`is_username_available` responds, `profiles` is not readable by `anon`, Confirm email is on), and the live app was checked for the logged-out guard, the generic wrong-password error, the live username availability check, the expired-link message and the logo at `/logo.svg`.
+- **Still pending on the live project:** email delivery. The project is still on Supabase's built-in SMTP, which only delivers to organization team members and had already hit its 2-emails-per-hour quota (`429 over_email_send_rate_limit`), so confirmation / resend / password-reset emails cannot reach arbitrary inboxes yet. Configure custom SMTP (see "Email delivery" above), then run checklist steps 1, 5 and 6. The hosted-dashboard redirect URLs (`/auth/confirm`, `/auth/recovery`) and email template edits also still need to be saved (or applied through the Management API), and the production domain must be added to both once it is live.
