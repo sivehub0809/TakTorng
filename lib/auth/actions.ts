@@ -258,7 +258,26 @@ export async function updatePasswordAction(input: ResetPasswordInput): Promise<U
       if (error.code === "validation_failed") {
         return { ok: false, fieldErrors: { password: "errors.passwordWeak" } };
       }
+      // A normal signed-in session cannot change the password without the
+      // current one; only a recovery link session may. Send them to request a
+      // fresh reset link instead.
+      if (
+        error.code === "current_password_required" ||
+        error.code === "reauthentication_needed" ||
+        error.code === "reauth_nonce_missing"
+      ) {
+        return { ok: false, formError: "errors.sessionExpired" };
+      }
       return { ok: false, formError: "errors.generic" };
+    }
+
+    // Keep this device signed in, but revoke every other session so a leaked
+    // session cannot survive a password reset.
+    try {
+      await supabase.auth.signOut({ scope: "others" });
+    } catch {
+      // The password is already changed; failing to enumerate other sessions
+      // must not make the user think the reset failed.
     }
 
     return { ok: true };

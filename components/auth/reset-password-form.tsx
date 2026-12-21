@@ -14,6 +14,7 @@ import type { UpdatePasswordResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
 import {
+  PASSWORD_MAX_LENGTH,
   validateResetPassword,
   type FieldErrors,
   type ResetPasswordField,
@@ -100,6 +101,7 @@ export function ResetPasswordForm() {
           label={t("reset.passwordLabel")}
           placeholder={t("reset.passwordPlaceholder")}
           autoComplete="new-password"
+          maxLength={PASSWORD_MAX_LENGTH}
           value={password}
           onChange={(event) => updateField("password", event.target.value)}
           error={errors.password ? t(errors.password) : null}
@@ -114,6 +116,7 @@ export function ResetPasswordForm() {
         label={t("reset.confirmLabel")}
         placeholder={t("reset.confirmPlaceholder")}
         autoComplete="new-password"
+        maxLength={PASSWORD_MAX_LENGTH}
         value={confirmPassword}
         onChange={(event) => updateField("confirmPassword", event.target.value)}
         error={errors.confirmPassword ? t(errors.confirmPassword) : null}

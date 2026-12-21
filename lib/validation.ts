@@ -9,7 +9,7 @@ export const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 72;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
-const EMAIL_MAX_LENGTH = 254;
+export const EMAIL_MAX_LENGTH = 254;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export type FieldErrors<Field extends string> = Partial<Record<Field, MessageKey>>;
@@ -121,8 +121,11 @@ export function validateSignIn(input: unknown): FieldErrors<SignInField> {
   const email = validateEmail(values.email);
   if (email) errors.email = email;
 
-  const password = validatePassword(values.password);
-  if (password) errors.password = password;
+  // Never enforce the new-password minimum here: existing accounts may predate
+  // it, and sign-in should simply ask Supabase whether the password is right.
+  const password = asString(values.password);
+  if (!password) errors.password = "errors.passwordRequired";
+  else if (password.length > PASSWORD_MAX_LENGTH) errors.password = "errors.passwordTooLong";
 
   return errors;
 }

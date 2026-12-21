@@ -21,6 +21,7 @@ export const metadata: Metadata = {
   description: t("app.description"),
   applicationName: t("app.name"),
   icons: { icon: "/logo.svg" },
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

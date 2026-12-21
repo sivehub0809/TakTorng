@@ -12,7 +12,13 @@ import { signInAction } from "@/lib/auth/actions";
 import type { SignInResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
-import { validateSignIn, type FieldErrors, type SignInField } from "@/lib/validation";
+import {
+  EMAIL_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  validateSignIn,
+  type FieldErrors,
+  type SignInField,
+} from "@/lib/validation";
 
 interface LoginFormProps {
   /** e.g. errors.linkInvalid when an email link came back expired. */
@@ -83,6 +89,7 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          maxLength={EMAIL_MAX_LENGTH}
           value={email}
           onChange={(event) => handleEmailChange(event.target.value)}
           error={errors.email ? t(errors.email) : null}
@@ -96,6 +103,7 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
             label={t("login.passwordLabel")}
             placeholder={t("login.passwordPlaceholder")}
             autoComplete="current-password"
+            maxLength={PASSWORD_MAX_LENGTH}
             value={password}
             onChange={(event) => handlePasswordChange(event.target.value)}
             error={errors.password ? t(errors.password) : null}

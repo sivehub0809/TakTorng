@@ -14,6 +14,8 @@ import type { SignUpResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
 import {
+  EMAIL_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
   sanitizeUsernameInput,
   validateSignUp,
   type FieldErrors,
@@ -232,6 +234,7 @@ export function SignupForm() {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          maxLength={EMAIL_MAX_LENGTH}
           value={values.email}
           onChange={(event) => updateField("email", event.target.value)}
           error={errors.email ? t(errors.email) : null}
@@ -245,6 +248,7 @@ export function SignupForm() {
             label={t("signup.passwordLabel")}
             placeholder={t("signup.passwordPlaceholder")}
             autoComplete="new-password"
+            maxLength={PASSWORD_MAX_LENGTH}
             value={values.password}
             onChange={(event) => updateField("password", event.target.value)}
             error={errors.password ? t(errors.password) : null}
@@ -261,6 +265,7 @@ export function SignupForm() {
           label={t("signup.confirmLabel")}
           placeholder={t("signup.confirmPlaceholder")}
           autoComplete="new-password"
+          maxLength={PASSWORD_MAX_LENGTH}
           value={values.confirmPassword}
           onChange={(event) => updateField("confirmPassword", event.target.value)}
           error={errors.confirmPassword ? t(errors.confirmPassword) : null}

@@ -10,7 +10,12 @@ import { requestPasswordResetAction } from "@/lib/auth/actions";
 import type { EmailActionResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
-import { validateEmailInput, type EmailField, type FieldErrors } from "@/lib/validation";
+import {
+  EMAIL_MAX_LENGTH,
+  validateEmailInput,
+  type EmailField,
+  type FieldErrors,
+} from "@/lib/validation";
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -72,6 +77,7 @@ export function ForgotPasswordForm() {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          maxLength={EMAIL_MAX_LENGTH}
           value={email}
           onChange={(event) => handleEmailChange(event.target.value)}
           error={errors.email ? t(errors.email) : null}

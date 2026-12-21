@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 import { getSupabaseConfig } from "./config";
+import { SUPABASE_COOKIE_OPTIONS } from "./cookie-options";
 
 /**
  * Server-side Supabase client for Server Components, Server Actions and
@@ -17,6 +18,7 @@ export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient(config.url, config.anonKey, {
+    cookieOptions: SUPABASE_COOKIE_OPTIONS,
     cookies: {
       getAll() {
         return cookieStore.getAll();
