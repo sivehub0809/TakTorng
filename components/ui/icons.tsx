@@ -71,3 +71,99 @@ export function KeyIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function HomeIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M3.5 10.6L12 3.8l8.5 6.8" />
+      <path d="M5.5 9.4V19a1.2 1.2 0 0 0 1.2 1.2h10.6a1.2 1.2 0 0 0 1.2-1.2V9.4" />
+      <path d="M9.6 20.2v-5.4h4.8v5.4" />
+    </svg>
+  );
+}
+
+export function UsersIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="9.2" cy="8.6" r="3.4" />
+      <path d="M2.8 19.4c.5-3.1 3.1-5 6.4-5s5.9 1.9 6.4 5" />
+      <path d="M15.6 5.6a3.2 3.2 0 0 1 0 6.1" />
+      <path d="M17.4 14.8c2 .6 3.4 2.2 3.8 4.6" />
+    </svg>
+  );
+}
+
+export function UserIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="12" cy="8.2" r="3.8" />
+      <path d="M4.6 20c.6-3.6 3.6-5.7 7.4-5.7s6.8 2.1 7.4 5.7" />
+    </svg>
+  );
+}
+
+export function HeartIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 20.2S3.8 15.4 3.8 9.3a4.5 4.5 0 0 1 8.2-2.3 4.5 4.5 0 0 1 8.2 2.3c0 6.1-8.2 10.9-8.2 10.9Z" />
+    </svg>
+  );
+}
+
+export function CommentIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M20.2 11.6a8 8 0 0 1-11.8 7L4 20l1.5-4.1a8 8 0 1 1 14.7-4.3Z" />
+    </svg>
+  );
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function MoreIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M4.5 7h15" />
+      <path d="M9.5 7V4.8h5V7" />
+      <path d="M6.6 7l.8 12a1.4 1.4 0 0 0 1.4 1.3h6.4a1.4 1.4 0 0 0 1.4-1.3l.8-12" />
+      <path d="M10.2 10.8v5.8" />
+      <path d="M13.8 10.8v5.8" />
+    </svg>
+  );
+}
+
+export function ImageIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.8" />
+      <circle cx="8.6" cy="9.6" r="1.5" />
+      <path d="M4.4 17l4.7-4.4 3.3 3 2.5-2.2 4.7 4.1" />
+    </svg>
+  );
+}
+
+export function XIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M6 6l12 12" />
+      <path d="M18 6L6 18" />
+    </svg>
+  );
+}

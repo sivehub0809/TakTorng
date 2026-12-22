@@ -8,7 +8,7 @@ interface ActionButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   /** Label shown next to the spinner while the action runs. */
   loadingText?: string;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger";
   children: ReactNode;
 }
 
@@ -36,7 +36,9 @@ export function ActionButton({
         "press flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold select-none disabled:cursor-not-allowed disabled:opacity-60",
         variant === "primary"
           ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-          : "border border-border bg-background text-foreground hover:bg-surface",
+          : variant === "danger"
+            ? "bg-danger text-danger-foreground hover:bg-danger/90"
+            : "border border-border bg-background text-foreground hover:bg-surface",
         className,
       )}
     >

@@ -22,8 +22,22 @@
   --ring: #3390ec;
 
   --danger: #dc2626;
+  --danger-foreground: #ffffff;
   --success: #15803d;
   --warning: #b45309;
+
+  --scrim: rgb(9 9 11 / 0.45);
+
+  /* Deterministic avatar palette (picked from the username) with white initials. */
+  --avatar-foreground: #ffffff;
+  --avatar-1: #0f766e;
+  --avatar-2: #4338ca;
+  --avatar-3: #b45309;
+  --avatar-4: #be185d;
+  --avatar-5: #6d28d9;
+  --avatar-6: #0e7490;
+  --avatar-7: #047857;
+  --avatar-8: #c2410c;
 
   --glow-from: #b9d9ff;
   --glow-to: #ffffff;
@@ -57,8 +71,11 @@
     --ring: #6cb2f7;
 
     --danger: #f87171;
+    --danger-foreground: #450a0a;
     --success: #4ade80;
     --warning: #fbbf24;
+
+    --scrim: rgb(0 0 0 / 0.6);
 
     --glow-from: #1e528f;
     --glow-to: #0f131a;
@@ -81,10 +98,73 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-ring: var(--ring);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-scrim: var(--scrim);
+  --color-avatar-foreground: var(--avatar-foreground);
   --color-splash: var(--splash);
   --font-sans: var(--font-stack);
+}
+
+/* Motion: transform and opacity only, every animation under 250ms. */
+@keyframes sheet-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-panel-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-panel-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes like-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 @layer base {
@@ -164,15 +244,61 @@
     transform: scaleX(1);
   }
 
+  /* Springy press for the floating "+" button (scale 0.97, bouncy release). */
+  .spring-press {
+    transition-property: transform;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .spring-press:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.97);
+  }
+
+  /* Icon pop when a like is toggled (applied on click only, not on mount). */
+  .like-pop {
+    animation: like-pop 220ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  /* Bottom sheet enter/exit, driven by data-state="open" | "closing". */
+  .sheet-backdrop[data-state="open"] {
+    animation: sheet-backdrop-in 200ms ease-out both;
+  }
+
+  .sheet-backdrop[data-state="closing"] {
+    animation: sheet-backdrop-out 200ms ease-in both;
+  }
+
+  .sheet-panel[data-state="open"] {
+    animation: sheet-panel-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .sheet-panel[data-state="closing"] {
+    animation: sheet-panel-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .toast-in {
+    animation: toast-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .press,
+    .spring-press,
     .splash-fade,
     .strength-bar {
       transition: none;
     }
 
-    .press:active:not(:disabled):not([aria-disabled="true"]) {
+    .press:active:not(:disabled):not([aria-disabled="true"]),
+    .spring-press:active:not(:disabled):not([aria-disabled="true"]) {
       transform: none;
+    }
+
+    .like-pop,
+    .sheet-backdrop[data-state],
+    .sheet-panel[data-state],
+    .toast-in {
+      animation: none;
     }
   }
 }

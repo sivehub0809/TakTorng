@@ -1,12 +1,16 @@
-# TakTorng — Authentication UI
+# TakTorng — Social Feed
 
-Mobile-first authentication screens and auth logic for **TakTorng**, built with Next.js 16 (App Router, Turbopack), Tailwind CSS v4, and Supabase Auth (`@supabase/ssr`). This build is scoped to auth only: the home page is a placeholder that greets the signed-in user and offers logout.
+A mobile-first social feed for **TakTorng**, built with Next.js 16 (App Router, Turbopack), Tailwind CSS v4, and Supabase (Auth, Postgres with Row Level Security, Storage, Realtime, `@supabase/ssr`). Users sign up, sign in, write text and image posts, like them, and delete their own posts. Chat, search, follows, reposts and notifications are out of scope.
+
+This README covers the auth setup plus the feed built in phases: **A** (database, storage buckets, RLS — applied live), **B1** (feed UI, composer, likes, delete, pagination) and **B2/C** (comments, people/profile tabs, welcome screen — added next).
 
 ## Screens and routes
 
 | Route | Access | What it does |
 | --- | --- | --- |
-| `/` | Signed in only | Placeholder home: greeting with display name + `@username`, working logout button. |
+| `/` | Signed in only | Feed tab: frosted sticky header with my avatar (→ `/profile`) and `<Logo />`; newest-first post rows (avatar or initials, bold name, `@username`, relative time, plain-text body, optional rounded 4:3 image); optimistic like toggle with rollback + toast; `...` on my own posts opens a delete bottom sheet with confirmation; 56 px `+` FAB opens the composer bottom sheet (textarea up to 2000 chars, one optional JPG/PNG/WebP up to 5 MB with preview and remove, inline errors); cursor infinite scroll in pages of 20 with skeletons, "load more" error + retry, empty state and full error state with retry. |
+| `/people` | Signed in only | Bottom-nav placeholder for phase B1 ("People is coming next", link back to the feed); replaced by the people list in phase B2. |
+| `/profile` | Signed in only | Bottom-nav placeholder for phase B1 ("Your profile is coming next", link back to the feed); replaced by the profile screen with edit + logout in phase B2. |
 | `/login` | Signed out only | Email + password sign in, eye toggle, inline errors, "Forgot password?" and "Create account" links. Shows an inline "link expired" message when Supabase bounces back with `?error=link`. |
 | `/signup` | Signed out only | Name, username (debounced live availability check), email, password with live strength hint, confirm password. |
 | `/check-email` | Public | "Check your email" screen showing the address the link was sent to, a resend button with a 60-second countdown, back-to-login and start-over links. |
@@ -16,7 +20,7 @@ Mobile-first authentication screens and auth logic for **TakTorng**, built with 
 | `/auth/confirm` | Route handler | Verifies signup email links → redirects to `/` (failure → `/login?error=link`). |
 | `/auth/recovery` | Route handler | Verifies password-recovery links → redirects to `/reset-password` (failure → `/forgot-password?error=link`). |
 
-Route protection lives in `proxy.ts`: signed-in users visiting `/login`, `/signup` or `/forgot-password` are redirected to `/`, and signed-out users visiting `/` or `/reset-password` are redirected to `/login`. The check always asks the Auth server (`supabase.auth.getUser()`), never trusting the raw cookie.
+Route protection lives in `proxy.ts`: signed-in users visiting `/login`, `/signup`, `/forgot-password` are redirected to `/`, and signed-out users visiting `/`, `/people`, `/profile` or `/reset-password` are redirected to `/login`. The check always asks the Auth server (`supabase.auth.getUser()`), never trusting the raw cookie; the feed page repeats the same check on the server before loading data.
 
 ## Requirements
 
@@ -50,7 +54,15 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon / publishable key>
 
 The migrations at `supabase/migrations/` create:
 
-- **`public.profiles`** - `id` (uuid, primary key, references `auth.users` with `on delete cascade`), `username` (unique, lowercase, `^[a-z0-9_]{3,20}$`), `display_name` (1-50 characters, trimmed), `created_at`.
+- **`public.profiles`** - `id` (uuid, primary key, references `auth.users` with `on delete cascade`), `username` (unique, lowercase, `^[a-z0-9_]{3,20}$`), `display_name` (1-50 characters, trimmed), `created_at`; plus `avatar_url` (path inside the `avatars` bucket under the user's own `<uid>/` folder) and `bio` (up to 160 characters) added by the feed migration.
+- **Feed tables** (`20261222000000_feed_schema.sql`):
+  - `public.posts` — `id`, `author_id` (→ `auth.users`, cascade), `body` (0-2000 characters, default `''`), `image_path` (nullable; must start with the author's `<uid>/` and match a safe filename), `created_at`. Check constraints require a non-blank body or an image (`posts_body_or_image`) and cap body length at 2000.
+  - `public.likes` — primary key `(post_id, user_id)`, both cascading deletes. One like per user per post.
+  - `public.comments` — `post_id`, `author_id`, `body` (trimmed, 1-500 characters), `created_at` (used from phase B2).
+  - **RLS** — all three tables are readable by `authenticated`; inserts must be as yourself (`author_id = auth.uid()` / `user_id = auth.uid()`); deletes are allowed only for your own rows; posts have **no update policy** and no client update grant, so a post can never be edited (not even by its author). `anon` has no access.
+  - **Realtime** — `posts`, `likes` and `comments` are added to the `supabase_realtime` publication (used for live updates in phase B2).
+  - **`public.get_feed(p_limit integer, p_before_created_at timestamptz)`** — `security invoker` RPC (runs under the caller's RLS) returning the newest posts first with author `username`, `display_name`, `avatar_url`, `like_count`, `comment_count` and `liked_by_me`. Limit is clamped to 1-30; `p_before_created_at` is the keyset cursor (pass the last post's `created_at`, `null` for the first page). The app fetches 21 rows per page and shows 20 so it knows whether more exist.
+  - **Storage buckets** — `post-images` (public read, 5 MB limit, JPG/PNG/WebP only) and `avatars` (public read, 2 MB limit, JPG/PNG/WebP only). Storage policies let signed-in users upload only inside their own `<uid>/` folder, delete only their own files, and update only their own files (`avatars`). Deleting a post removes its image through `supabase.storage.from('post-images').remove([image_path])` after the row delete (Storage files are never deleted by SQL). Deleting a whole account is not implemented yet.
 - **Row Level Security** - any authenticated user can read all profiles, and profiles are read-only to clients: `authenticated` has only `SELECT`; `anon` and `public` have no access. Rows are created exclusively by the signup trigger. The hardening migration (`20261221000000_harden_profiles.sql`) also revokes default `ALL` grants for future objects in `public` and locks down the helper `rls_auto_enable()` function.
 - **Profile creation on signup** — trigger `on_auth_user_created` on `auth.users` calls `public.handle_new_user()`, which copies `username` and `display_name` out of the signup metadata into `public.profiles` in the same transaction as the user insert. That makes profile creation atomic, and it works even when email confirmation is on and the new user has no session yet (RLS would block a client-side insert then).
 - **Username availability check** — `public.is_username_available(candidate text)` is a `security definer` SQL function executable by `anon` and `authenticated`. It lets the signup screen check `public.profiles` without exposing any rows to anonymous visitors. It returns `true` only for a well-formed, unused username.
@@ -159,9 +171,14 @@ Make sure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set
 
 ```
 app/
-  layout.tsx                  root layout, metadata, config check, splash mount
-  globals.css                 design tokens (light/dark), theme mapping, motion classes
-  page.tsx                    home placeholder (protected)
+  layout.tsx                  root layout, metadata, max-w-md column, config check, splash mount
+  globals.css                 design tokens (light/dark), theme mapping, motion + sheet animations
+  (app)/
+    (tabs)/
+      layout.tsx              shared tab layout: children + fixed bottom nav
+      page.tsx                / — feed (server-loads my profile + first page, renders <Feed />)
+      people/page.tsx         /people — phase B1 placeholder (real list in B2)
+      profile/page.tsx        /profile — phase B1 placeholder (real profile in B2)
   (auth)/
     layout.tsx                shared auth-column wrapper
     login/page.tsx            /login
@@ -179,21 +196,42 @@ components/
   splash.tsx                  first-load splash overlay
   config-missing.tsx          friendly full-screen message when keys are missing
   auth/                       login, signup, forgot/reset password, resend, logout, header, strength bar
-  ui/                         action button, text field, password field, form message, icons
+  app/
+    avatar.tsx                circular avatar: image or initials on a palette color picked by username hash
+    bottom-nav.tsx            fixed frosted tab bar (Feed / People / Profile), active tab #3390ec
+    coming-soon.tsx           placeholder screen used by the B1 People/Profile tabs
+  feed/
+    feed.tsx                  client orchestrator: list, infinite scroll + skeleton/retry, FAB, like/delete/create
+    feed-header.tsx           sticky frosted header: avatar link → /profile + centered <Logo /> + app name
+    post-row.tsx              post row: avatar, name, @username, relative time, body, 4:3 image, like button, ...
+    post-skeleton.tsx         skeleton row matching the real post layout
+    composer-sheet.tsx        "New post" bottom sheet: textarea, counter, image picker/preview/remove, upload + insert
+    delete-post-sheet.tsx     "..." bottom sheet for own posts: Delete post → confirm → inline error if it fails
+  ui/                         action button (incl. danger variant), text/password fields, form message, icons,
+                              bottom-sheet primitive, toast
 lib/
   auth/actions.ts             server actions
   auth/callback.ts            shared callback handler
   auth/origin.ts              public origin of the current request
   auth/types.ts               action result types
+  feed/constants.ts           page size, body max, buckets, size limits, allowed image types
+  feed/types.ts               FeedUser / FeedPost row types
+  feed/query.ts               fetchFeedPage(supabase, cursor) around the get_feed RPC (requests 21, exposes 20 + hasMore)
+  feed/storage.ts             validateImageFile, extension helper, publicStorageUrl
+  feed/format.ts              display name / initials helpers
+  feed/time.ts                relative "just now / 5m / 3h / date" formatting
   password-strength.ts        strength scoring
   validation.ts               shared validation + input sanitizers
   i18n.ts                     t(key, vars) from messages/en.json
   supabase/config.ts          env reading / validation (anon key only)
   supabase/client.ts          browser client singleton
   supabase/server.ts          server client bound to Next cookies
-messages/en.json              every user-facing string (en only)
-proxy.ts                      route guards (Next.js 16 middleware)
-supabase/migrations/20261220000000_auth_profiles.sql
+messages/en.json              every user-facing string (en only), including feed/post/nav/comingSoon keys
+proxy.ts                      route guards (Next.js 16 middleware) for auth + /people + /profile
+supabase/migrations/
+  20261220000000_auth_profiles.sql
+  20261221000000_harden_profiles.sql
+  20261222000000_feed_schema.sql
 public/logo.svg               TakTorng mark (transparent, 512px PNG in an SVG wrapper)
 ```
 
@@ -202,7 +240,9 @@ public/logo.svg               TakTorng mark (transparent, 512px PNG in an SVG wr
 - **Tokens:** all colors are CSS custom properties in `app/globals.css`, exposed as Tailwind utilities via `@theme inline`. Components use tokens only (`bg-surface`, `text-primary`, …) and never hardcode colors. Dark mode follows the operating system (`prefers-color-scheme: dark`). Core tokens: primary `#3390ec`, surface `#f4f4f5`, background `#ffffff` (light); dark uses a near-black panel `#0f131a` on a `#07090d` page with `#1a212c` surfaces.
 - **Layout:** mobile-first, a `max-w-md` column at `100dvh`. On desktop the white column is centered over a soft gray page with 1px borders. The login screen has a soft radial glow circle behind the logo. No logo or icon is copied from Telegram — icons are small generic SVGs in `components/ui/icons.tsx`.
 - **Touch targets:** inputs and primary buttons are 48 px tall (fields are fully rounded pills); icon buttons (password eye toggle, back arrow) are 44×44 px; text links have at least a 44 px tall hit area where they are standalone controls. Inputs use a 16 px font on every screen so iOS Safari and Android Chrome don't zoom on focus.
-- **Motion:** interactive elements use the `.press` class — `transform` and `opacity` only, 150 ms, pressing scales to `0.97`. Splash fade is a 200 ms opacity transition; strength bars animate `transform` in 200 ms. `prefers-reduced-motion: reduce` disables all of it. Nothing animates longer than 250 ms.
+- **Motion:** interactive elements use the `.press` class — `transform` and `opacity` only, 150 ms, pressing scales to `0.97`; the `+` FAB uses `.spring-press` (a springy scale on press). Bottom sheets slide up / fade in (backdrop + panel transform/opacity, ~200 ms in, ~220 ms out); toasts, the like "pop" on the heart, and press feedback all stay within 250 ms. Splash fade is a 200 ms opacity transition; strength bars animate `transform` in 200 ms. `prefers-reduced-motion: reduce` disables all of it (sheets open/close instantly).
+- **Feed layout:** mobile-first `max-w-md` column, sticky frosted header (`sticky top-0` + `backdrop-blur`), flat post rows separated by thin dividers (no card shadows), 40 px circular avatars with initials on a per-username palette color (image falls back to initials on error), muted `@username` + `·` + relative time, plain-text body (`whitespace-pre-wrap break-words`, never HTML), optional image in a reserved `aspect-[4/3]` rounded frame with `loading="lazy"` + `decoding="async"`. The fixed frosted bottom nav, 56 px FAB and bottom sheets respect `env(safe-area-inset-bottom)`; the FAB sits above the nav within the column width. Bottom sheets portal to `document.body`, lock scroll, move focus in/out, close on Escape / backdrop tap (unless busy), and trap Tab. Feed content has extra bottom padding so the last post is never hidden behind the FAB/nav.
+- **Tokens added for the feed:** `--danger`, `--danger-foreground` (white in light, very dark in dark), `--scrim` for sheet backdrops, and `--avatar-1` … `--avatar-8` with `--avatar-foreground` for initials. The CSP `img-src` allows the configured Supabase origin (plus `data:` and `blob:` for the composer's local preview) so Storage images load.
 - **Forms and errors:** errors show inline under the relevant field (`id="<field>-message"`, referenced by `aria-describedby`) with `role="alert"`; form-level feedback uses `role="alert"` for errors and `role="status"` for success. Buttons show a spinner + label while pending and are disabled during submit. No `alert()` anywhere.
 - **Translations:** all user-facing text lives in `messages/en.json` (flat keys) and is read through `t()` from `lib/i18n.ts`, including `app.name` ("TakTorng"), validation messages, and error messages. No user-facing string is hardcoded in components.
 
@@ -232,10 +272,16 @@ public/logo.svg               TakTorng mark (transparent, 512px PNG in an SVG wr
 9. **Dark mode and desktop:** switch the OS between light and dark — every screen follows; on a desktop width the column is centered on the gray page.
 10. **Missing keys:** temporarily rename `.env.local` and reload — the friendly setup message is shown instead of errors.
 11. **Splash:** a fresh tab shows the splash (logo + brand name) only while the session check runs, capped at about 1 second; a reload in the same tab does not show it again.
+12. **Feed basics (phase B1):** sign in and land on `/` — header shows my avatar (links to `/profile`) and the logo + "TakTorng"; bottom nav has Feed / People / Profile with the active tab in `#3390ec`. With no posts the empty state offers "Write a post", which opens the composer sheet. Tap the 56 px `+` FAB, type text, optionally pick a JPG/PNG/WebP up to 5 MB (preview appears, × removes it; a non-image or oversized file shows an inline error), watch the 2000-character counter, then Post: the sheet closes and the new post appears on top with the image loaded. Reload — it persists.
+13. **Likes and deletion:** tap the heart — count updates optimistically, stays after refresh, and is still 1 when tapped again from the same account (one like per user per post); a failed request rolls back and shows a small toast (no `alert()`). `...` appears only on my own posts and opens the options sheet → Delete post → confirmation (Cancel keeps it). Deleting removes the post immediately, closes the sheet, and removes its image from Storage; if the delete fails the post returns and an inline error stays in the sheet. Another account sees my post but has no `...` and cannot edit or delete it (RLS + no update grant); a 3000-character post is rejected by the database.
+14. **Pagination, errors and sheets:** with more than 20 posts, scrolling down loads the next page (spinner skeleton rows, max 30 via RPC), "You're all caught up" appears at the end, and a failed load shows an inline "load more" error with Retry. Tapping outside a sheet, pressing Escape, or using the × closes it (the sheet slides away); tapping the sheet itself does not. All controls remain usable in dark mode and with reduced motion (animations off, sheet closes instantly).
 
 ## Verification status and limitations
 
 - `npm run typecheck` and `npm run build` pass (all routes dynamic).
+- **Phase A (feed schema, applied live via SQL Editor):** migration parsed cleanly with `pgsql-parser` (54 statements + `get_feed` body) before being run on `hjfophaneotndhcubuag`.
+- **Phase B1 (feed UI, verified live against the Supabase project on a local production build, real Chrome via Playwright):** the run passes all checks (103/103) across two signed-in identities in separate browser contexts, covering: header `<Logo />` + avatar link (44 px target, sticky + frosted), bottom nav labels/hrefs/active color/tap targets, empty state and its "Write a post" button, outside-tap closes the sheet, composer sheet animation/title/handle, 16 px textarea, Post disabled when empty, 2000-character counter, non-image and >5 MB rejection with inline errors (no preview), valid image blob preview + remove + re-add, upload to `<uid>/<uuid>.png` under `post-images`, post row rendering (name, `@username`, text-only without image, lazy 4:3 image), persistence after refresh; like optimistic 0→1, one `(post_id, user_id)` row (duplicate rejected with 409), unlike 1→0, intercepted failed like rolls back to 0 with a toast; a second user sees the post + image (CSP allows the Storage origin), likes it optimistically (count 2 after refresh), has no `...` on the first user's post, creates a text-only post that appears on top for the first user without `...`; database/RLS enforcement: B cannot delete A's post (0 rows), cannot edit A's post, even A cannot update a post, cannot insert a post or like as A (403), 3000-char and empty posts rejected by check constraints, `image_path` must be inside own folder, bio >160 rejected, username not updatable, Storage rejects non-image MIME and >5 MB, B cannot upload into A's folder (RLS), B cannot remove A's image; `...` sheet (options → confirm → Cancel keeps → Delete with "Deleting…" loading state → post/row/image removed, likes cascade); failed delete restores the post at its old position with an inline error; pagination with 25+ posts: first page 20 newest-first, RPC receives `p_limit: 21` + `p_before_created_at` cursor, failed pagination shows inline error, Retry re-requests (skeleton rows visible while delayed), all remaining posts load and "You're all caught up" appears; People/Profile placeholders with correct active tab, "Back to feed", header avatar → `/profile`, Feed tab back to `/`; dark mode tokens on body/sheet/textarea with flat rows; reduced motion disables sheet animations and closes instantly; zero console/page errors on every non-failure page. All test posts, likes and Storage files were removed afterwards (DB: 0 posts, 0 likes).
+- **Not yet implemented (next phases):** phase B2 — comment icon/list/input/delete-own, realtime "new posts" pill with realtime subscription (tables are already in the publication), `/people` list → `/u/[username]` profile with that user's posts, real `/profile` with edit (name, bio, avatar upload ≤2 MB) and working logout, realtime live feed. Phase C — post-login/post-signup welcome screen (logo spring, "welcome, {name}", hold, fade into feed, once per login via sessionStorage, tap to skip, reduced-motion static, seamless from the existing session splash). Account deletion remains out of scope.
 - The full flow above was exercised end-to-end in a real Chrome browser against a local mock Supabase server (Auth + the few PostgREST endpoints the app uses), covering signup, both callback link styles, login/logout, resend countdown, duplicate/taken username, password reset (including same-password and expired links), dark mode, desktop and mobile layouts, reduced motion, and splash timing. That mock lived outside the repository and is not part of the project.
 - **Against the live Supabase project** (`hjfophaneotndhcubuag`): the publishable key is wired in `.env.local`, the migration is applied (`is_username_available` responds, `profiles` is not readable by `anon`), **Site URL** is `https://tak-torng.vercel.app`, and the redirect allow-list covers `https://tak-torng.vercel.app/**`, `http://localhost:3000/**` and `http://localhost:3100/**`.
 - **On the live Vercel deployment** (`https://tak-torng.vercel.app`): signup → home with name and username → logout → login → reset password → old password rejected → login with the new password, signed-in redirects, zero console errors, and `/logo.svg` were verified in a real Chrome browser. Server-rendered forms declare `method="post"` and their submit buttons stay disabled until hydration, so a click before hydration can never submit a password into the URL.

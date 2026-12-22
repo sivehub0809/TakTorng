@@ -8,7 +8,7 @@ import { SUPABASE_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
 const GUEST_ONLY_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 
 /** Pages that require a signed-in session. */
-const PROTECTED_ROUTES = new Set(["/", "/reset-password"]);
+const PROTECTED_ROUTES = new Set(["/", "/people", "/profile", "/reset-password"]);
 
 const AUTH_CACHE_HEADERS = ["cache-control", "expires", "pragma"] as const;
 

@@ -2,16 +2,33 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 
+const fallbackSupabaseOrigins = "https://*.supabase.co wss://*.supabase.co";
+
 // Lock browser connections to this site and the configured Supabase project.
 function getConnectSources(): string {
-  const fallback = "https://*.supabase.co wss://*.supabase.co";
   const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!raw) return fallbackSupabaseOrigins;
+
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return fallbackSupabaseOrigins;
+    return `${url.origin} ${url.protocol === "https:" ? "wss" : "ws"}://${url.host} ${fallbackSupabaseOrigins}`;
+  } catch {
+    return fallbackSupabaseOrigins;
+  }
+}
+
+// Public Storage images (feed photos, avatars) are served from the configured
+// Supabase project only.
+function getImageSources(): string {
+  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const fallback = "https://*.supabase.co";
   if (!raw) return fallback;
 
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" && url.protocol !== "http:") return fallback;
-    return `${url.origin} ${url.protocol === "https:" ? "wss" : "ws"}://${url.host} ${fallback}`;
+    return `${url.origin} ${fallback}`;
   } catch {
     return fallback;
   }
@@ -25,7 +42,7 @@ const contentSecurityPolicy = [
   "frame-src 'none'",
   "form-action 'self'",
   "manifest-src 'self'",
-  "img-src 'self' data: blob:",
+  `img-src 'self' data: blob: ${getImageSources()}`,
   "font-src 'self' data:",
   "style-src 'self' 'unsafe-inline'",
   // Next.js inlines the RSC payload and hydration bootstrap, so inline scripts
