@@ -13,6 +13,7 @@ import { checkUsernameAction, signUpAction } from "@/lib/auth/actions";
 import type { SignUpResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
+import { requestWelcome } from "@/lib/welcome";
 import {
   EMAIL_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
@@ -151,6 +152,8 @@ export function SignupForm() {
         if (result.needsEmailConfirmation) {
           router.push(`/check-email?email=${encodeURIComponent(values.email.trim().toLowerCase())}`);
         } else {
+          // The confirmation link path sets its own welcome marker on "/".
+          requestWelcome();
           router.replace("/");
           router.refresh();
         }

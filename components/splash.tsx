@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { Logo } from "@/components/logo";
+import { BrandStage } from "@/components/brand-stage";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
+import { hasPendingWelcome, isWelcomeActive, welcomeRequestedByUrl } from "@/lib/welcome";
 
 const SESSION_KEY = "taktorng:splash-shown";
 const MAX_VISIBLE_MS = 1000;
@@ -19,10 +20,22 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+function markSplashShown() {
+  try {
+    window.sessionStorage.setItem(SESSION_KEY, "1");
+  } catch {
+    // Private mode or storage disabled — the splash just shows again later.
+  }
+}
+
 /**
  * First-load splash overlay. It is visible only while the real session check
  * (supabase.auth.getUser) is in flight and never longer than 1 second.
  * Once it has finished in a tab it is skipped for the rest of that tab session.
+ *
+ * It shares the blue brand stage with the welcome screen. When a welcome is
+ * queued (login/signup) or already on screen (email confirmation), the splash
+ * stays hidden so the blue background and logo hand over with no flash.
  */
 export function Splash() {
   const [phase, setPhase] = useState<Phase>("hidden");
@@ -36,25 +49,24 @@ export function Splash() {
     }
     if (alreadyShown) return;
 
+    // The welcome is the first screen after login/signup/confirmation; never
+    // paint the splash underneath or over it.
+    if (welcomeRequestedByUrl() || isWelcomeActive() || hasPendingWelcome()) {
+      markSplashShown();
+      return;
+    }
+
     setPhase("visible");
 
     let finished = false;
     let maxTimer: number | undefined;
     let fadeTimer: number | undefined;
 
-    const markShown = () => {
-      try {
-        window.sessionStorage.setItem(SESSION_KEY, "1");
-      } catch {
-        // Private mode or storage disabled — the splash just shows again later.
-      }
-    };
-
     const finish = () => {
       if (finished) return;
       finished = true;
       if (maxTimer !== undefined) window.clearTimeout(maxTimer);
-      markShown();
+      markSplashShown();
 
       if (prefersReducedMotion()) {
         // Reduced motion: static logo, no fade — just remove the overlay.
@@ -95,12 +107,11 @@ export function Splash() {
   return (
     <div
       aria-hidden={leaving ? true : undefined}
-      className={`splash-fade fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-splash px-6 ${
+      className={`splash-fade fixed inset-0 z-50 flex flex-col items-center justify-center bg-primary px-6 text-primary-foreground ${
         leaving ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
     >
-      <Logo size={112} />
-      <p className="text-2xl font-semibold tracking-tight text-foreground">{t("app.name")}</p>
+      <BrandStage textClassName="text-2xl font-semibold tracking-tight">{t("app.name")}</BrandStage>
       <p role="status" className="sr-only">
         {t("splash.loading")}
       </p>

@@ -14,6 +14,9 @@
   "meta.profile": "Profile",
 
   "splash.loading": "Checking your session…",
+  "welcome.greeting": "welcome",
+  "welcome.greetingWithName": "welcome, {name}",
+  "welcome.tapToSkip": "Tap to skip",
 
   "config.title": "We're not connected yet",
   "config.body": "Add your Supabase project URL and anon key to .env.local, then restart the server.",

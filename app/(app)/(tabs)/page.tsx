@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { Feed } from "@/components/feed/feed";
+import { Welcome } from "@/components/welcome";
 import { fetchFeedPage } from "@/lib/feed/query";
 import type { FeedPost, FeedUser } from "@/lib/feed/types";
 import { t } from "@/lib/i18n";
@@ -10,10 +11,18 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: t("meta.home") };
 
+interface FeedPageProps {
+  searchParams: Promise<{ welcome?: string | string[] }>;
+}
+
 /** Feed screen: loads my profile and the first page on the server. */
-export default async function FeedPage() {
+export default async function FeedPage({ searchParams }: FeedPageProps) {
   // Without env vars the root layout renders the setup message; don't crash here.
   if (!isSupabaseConfigured()) return null;
+
+  const params = await searchParams;
+  // Email confirmation redirects here with ?welcome=1; the overlay clears it.
+  const welcomeFromCallback = params.welcome === "1";
 
   const supabase = await createClient();
 
@@ -38,6 +47,10 @@ export default async function FeedPage() {
   const metadataUsername =
     typeof user.user_metadata?.username === "string" ? user.user_metadata.username.trim() : "";
 
+  // The welcome greeting uses the real profile name only. If the profile row
+  // or its name is missing, the overlay shows a plain "welcome".
+  const welcomeName = row?.display_name?.trim() ?? "";
+
   const me: FeedUser = {
     id: user.id,
     username: row?.username ?? metadataUsername,
@@ -60,11 +73,14 @@ export default async function FeedPage() {
   }
 
   return (
-    <Feed
-      me={me}
-      initialPosts={initialPosts}
-      initialHasMore={initialHasMore}
-      initialFailed={initialFailed}
-    />
+    <>
+      <Welcome name={welcomeName} initialFromCallback={welcomeFromCallback} />
+      <Feed
+        me={me}
+        initialPosts={initialPosts}
+        initialHasMore={initialHasMore}
+        initialFailed={initialFailed}
+      />
+    </>
   );
 }

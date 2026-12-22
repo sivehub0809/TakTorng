@@ -12,6 +12,7 @@ import { signInAction } from "@/lib/auth/actions";
 import type { SignInResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { useHydrated } from "@/lib/use-hydrated";
+import { requestWelcome } from "@/lib/welcome";
 import {
   EMAIL_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
@@ -65,6 +66,8 @@ export function LoginForm({ initialError = null }: LoginFormProps) {
       }
 
       if (result.ok) {
+        // Queue the one-shot welcome for the feed that is about to load.
+        requestWelcome();
         router.replace("/");
         router.refresh();
         return;
