@@ -167,3 +167,38 @@ export function XIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ArrowUpIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 19V5" />
+      <path d="M6 11l6-6 6 6" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+export function SendIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M4.4 11.4 20 4l-3.3 16-4.4-6.3L4.4 11.4Z" />
+      <path d="M12.3 13.7 20 4" />
+    </svg>
+  );
+}
+
+export function PencilIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M4.2 19.8 8 19l10.9-10.9a2.2 2.2 0 0 0-3.1-3.1L4.9 15.9l-.7 3.9Z" />
+      <path d="M14.4 6.4l3.2 3.2" />
+    </svg>
+  );
+}

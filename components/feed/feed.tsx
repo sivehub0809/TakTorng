@@ -1,18 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { ComposerSheet } from "@/components/feed/composer-sheet";
 import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { FeedHeader } from "@/components/feed/feed-header";
+import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
 import { ActionButton } from "@/components/ui/action-button";
-import { CommentIcon, PlusIcon } from "@/components/ui/icons";
+import { ArrowUpIcon, CommentIcon, PlusIcon } from "@/components/ui/icons";
 import { Toast } from "@/components/ui/toast";
-import { POST_IMAGES_BUCKET } from "@/lib/feed/constants";
 import { fetchFeedPage } from "@/lib/feed/query";
 import type { FeedPost, FeedUser } from "@/lib/feed/types";
+import { usePostActions } from "@/lib/feed/use-post-actions";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 
@@ -35,14 +37,16 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [pendingLikes, setPendingLikes] = useState<Set<string>>(() => new Set());
   const [composerOpen, setComposerOpen] = useState(false);
-  const [deletingPost, setDeletingPost] = useState<FeedPost | null>(null);
+  const [newPostCount, setNewPostCount] = useState(0);
+  const [refreshingNew, setRefreshingNew] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadingMoreRef = useRef(false);
+  const refreshingNewRef = useRef(false);
+  const seenIdsRef = useRef<Set<string>>(new Set(initialPosts.map((post) => post.id)));
 
   // Keep relative timestamps fresh while the feed is open.
   useEffect(() => {
@@ -50,12 +54,133 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     return () => window.clearInterval(timer);
   }, []);
 
-  const dismissToast = useCallback(() => setToast(null), []);
-  const closeComposer = useCallback(() => setComposerOpen(false), []);
-  const closeDeleteSheet = useCallback(() => setDeletingPost(null), []);
+  useEffect(() => {
+    seenIdsRef.current = new Set(posts.map((post) => post.id));
+  }, [posts]);
 
-  function showToast(message: string) {
+  const dismissToast = useCallback(() => setToast(null), []);
+  const showToast = useCallback((message: string) => {
     setToast({ id: Date.now(), message });
+  }, []);
+  const closeComposer = useCallback(() => setComposerOpen(false), []);
+
+  const {
+    pendingLikes,
+    toggleLike,
+    deletingPost,
+    openDelete,
+    closeDelete,
+    deletePost,
+    activeCommentPost,
+    openComments,
+    closeComments,
+    adjustCommentCount,
+  } = usePostActions({ me, posts, setPosts, onError: showToast });
+
+  /* ---------------------------------------------------------------------- */
+  /* Realtime: show a "new posts" pill when someone else posts              */
+  /* ---------------------------------------------------------------------- */
+
+  useEffect(() => {
+    let cancelled = false;
+    let channel: RealtimeChannel | null = null;
+    const supabase = createClient();
+
+    // Supabase JS joins the channel before the session token has reached the
+    // Realtime socket on a cold start; an unauthorized join gets 401s for
+    // postgres_changes until the next token push. Send the auth token first.
+    void (async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.access_token) await supabase.realtime.setAuth(session.access_token);
+      } catch {
+        // Fall through: the channel can still subscribe and pick up auth later.
+      }
+      if (cancelled) return;
+
+      channel = supabase
+        .channel(`feed-new-posts-${me.id}`)
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "posts" },
+          (payload) => {
+            if (cancelled) return;
+            const row = payload.new as { id?: string; author_id?: string };
+            if (!row?.id || row.author_id === me.id) return;
+            if (seenIdsRef.current.has(row.id)) return;
+            setNewPostCount((count) => count + 1);
+          },
+        )
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [me.id]);
+
+  /** Merges everything newer than the current top post, then scrolls to top. */
+  async function refreshNewPosts() {
+    if (refreshingNewRef.current) return;
+    refreshingNewRef.current = true;
+    setRefreshingNew(true);
+
+    try {
+      const supabase = createClient();
+      const existingIds = new Set(posts.map((post) => post.id));
+      const isEmptyFeed = posts.length === 0;
+      const collected: FeedPost[] = [];
+      const collectedIds = new Set<string>();
+      let cursor: string | null = null;
+      let firstHasMore: boolean | null = null;
+      let pages = 0;
+
+      while (pages < 10) {
+        const page = await fetchFeedPage(supabase, cursor);
+        if (firstHasMore === null) firstHasMore = page.hasMore;
+        if (page.posts.length === 0) break;
+
+        let overlap = false;
+        for (const item of page.posts) {
+          if (existingIds.has(item.id)) {
+            overlap = true;
+            break;
+          }
+          if (!collectedIds.has(item.id)) {
+            collectedIds.add(item.id);
+            collected.push(item);
+          }
+        }
+        pages += 1;
+
+        if (isEmptyFeed || overlap || !page.hasMore) break;
+        cursor = page.posts[page.posts.length - 1].created_at;
+      }
+
+      if (isEmptyFeed) {
+        setPosts(collected);
+        setHasMore(firstHasMore ?? false);
+        setFeedFailed(false);
+      } else if (collected.length > 0) {
+        setPosts((prev) => {
+          const seen = new Set(prev.map((post) => post.id));
+          const fresh = collected.filter((post) => !seen.has(post.id));
+          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+        });
+      }
+
+      setNewPostCount(0);
+      setLoadMoreFailed(false);
+      window.scrollTo({ top: 0 });
+    } catch {
+      showToast(t("feed.newPostsError"));
+    } finally {
+      refreshingNewRef.current = false;
+      setRefreshingNew(false);
+    }
   }
 
   /* ---------------------------------------------------------------------- */
@@ -113,111 +238,11 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       setHasMore(page.hasMore);
       setLoadMoreFailed(false);
       setFeedFailed(false);
+      setNewPostCount(0);
     } catch {
       // Stay on the error state so Retry remains available.
     } finally {
       setRetrying(false);
-    }
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* Likes: optimistic toggle with rollback + toast on failure             */
-  /* ---------------------------------------------------------------------- */
-
-  async function toggleLike(postId: string) {
-    if (pendingLikes.has(postId)) return;
-    const target = posts.find((post) => post.id === postId);
-    if (!target) return;
-
-    const nextLiked = !target.liked_by_me;
-    const previousLiked = target.liked_by_me;
-    const previousCount = target.like_count;
-
-    setPendingLikes((prev) => new Set(prev).add(postId));
-    setPosts((prev) =>
-      prev.map((post) =>
-        post.id === postId
-          ? {
-              ...post,
-              liked_by_me: nextLiked,
-              like_count: Math.max(0, post.like_count + (nextLiked ? 1 : -1)),
-            }
-          : post,
-      ),
-    );
-
-    try {
-      const supabase = createClient();
-      if (nextLiked) {
-        const { error } = await supabase
-          .from("likes")
-          .insert({ post_id: postId, user_id: me.id });
-        // 23505 = already liked in another tab; the end state is the same.
-        if (error && error.code !== "23505") throw error;
-      } else {
-        const { error } = await supabase
-          .from("likes")
-          .delete()
-          .eq("post_id", postId)
-          .eq("user_id", me.id);
-        if (error) throw error;
-      }
-    } catch {
-      setPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId
-            ? { ...post, liked_by_me: previousLiked, like_count: previousCount }
-            : post,
-        ),
-      );
-      showToast(t("post.likeError"));
-    } finally {
-      setPendingLikes((prev) => {
-        const next = new Set(prev);
-        next.delete(postId);
-        return next;
-      });
-    }
-  }
-
-  /* ---------------------------------------------------------------------- */
-  /* Delete my post: optimistic removal, restored at its old index on error */
-  /* ---------------------------------------------------------------------- */
-
-  async function deletePost(post: FeedPost): Promise<boolean> {
-    const index = posts.findIndex((item) => item.id === post.id);
-    setPosts((prev) => prev.filter((item) => item.id !== post.id));
-
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from("posts")
-        .delete()
-        .eq("id", post.id)
-        .eq("author_id", me.id)
-        .select("id");
-      if (error) throw error;
-      // RLS filters rows silently; an empty result means nothing was deleted.
-      if (!data || data.length === 0) throw new Error("Post was not deleted");
-
-      // Remove the stored image after the row is gone. Supabase Storage files
-      // are deleted through the Storage API, never by deleting SQL rows.
-      if (post.image_path) {
-        try {
-          await supabase.storage.from(POST_IMAGES_BUCKET).remove([post.image_path]);
-        } catch {
-          // The post is gone; a leftover file can only sit in my own folder.
-        }
-      }
-      return true;
-    } catch {
-      setPosts((prev) => {
-        if (prev.some((item) => item.id === post.id)) return prev;
-        const next = [...prev];
-        next.splice(Math.max(0, Math.min(index, next.length)), 0, post);
-        return next;
-      });
-      return false;
     }
   }
 
@@ -234,6 +259,25 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   return (
     <main className="flex flex-1 flex-col pb-[calc(10rem_+_env(safe-area-inset-bottom))]">
       <FeedHeader me={me} />
+
+      {newPostCount > 0 ? (
+        <div className="pointer-events-none fixed top-[calc(3.5rem+0.5rem)] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-center px-4">
+          <button
+            type="button"
+            onClick={() => void refreshNewPosts()}
+            disabled={refreshingNew}
+            aria-busy={refreshingNew || undefined}
+            className="pill-in press pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-default disabled:opacity-80"
+          >
+            <ArrowUpIcon className="h-4 w-4" />
+            {refreshingNew
+              ? t("feed.loadingNewPosts")
+              : newPostCount === 1
+                ? t("feed.oneNewPost")
+                : t("feed.newPosts", { count: newPostCount })}
+          </button>
+        </div>
+      ) : null}
 
       {feedFailed && isEmpty ? (
         retrying ? (
@@ -292,7 +336,8 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
                 isMe={post.author_id === me.id}
                 likePending={pendingLikes.has(post.id)}
                 onToggleLike={toggleLike}
-                onMore={setDeletingPost}
+                onOpenComments={openComments}
+                onMore={openDelete}
               />
             ))}
           </section>
@@ -347,7 +392,15 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       </div>
 
       <ComposerSheet open={composerOpen} me={me} onClose={closeComposer} onCreated={handleCreated} />
-      <DeletePostSheet post={deletingPost} onClose={closeDeleteSheet} onDelete={deletePost} />
+      <DeletePostSheet post={deletingPost} onClose={closeDelete} onDelete={deletePost} />
+      <PostDetail
+        post={activeCommentPost}
+        me={me}
+        likePending={activeCommentPost ? pendingLikes.has(activeCommentPost.id) : false}
+        onToggleLike={toggleLike}
+        onClose={closeComments}
+        onAdjustCommentCount={adjustCommentCount}
+      />
 
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
     </main>

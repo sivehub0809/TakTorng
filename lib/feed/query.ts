@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { FEED_PAGE_SIZE } from "./constants";
-import type { FeedPost } from "./types";
+import type { FeedComment, FeedPost, FeedUser } from "./types";
 
 interface FeedRow {
   id: string;
@@ -15,6 +15,34 @@ interface FeedRow {
   like_count: number | string | null;
   comment_count: number | string | null;
   liked_by_me: boolean | null;
+}
+
+interface UserPostRow {
+  id: string;
+  author_id: string;
+  body: string | null;
+  image_path: string | null;
+  created_at: string;
+}
+
+interface LikeRow {
+  post_id: string;
+  user_id: string;
+}
+
+interface CommentAuthorRow {
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+}
+
+interface CommentRow {
+  id: string;
+  post_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
+  profiles: CommentAuthorRow | CommentAuthorRow[] | null;
 }
 
 export interface FeedPage {
@@ -61,4 +89,102 @@ export async function fetchFeedPage(
   const rows = ((data ?? []) as FeedRow[]).slice(0, FEED_PAGE_SIZE + 1);
   const hasMore = rows.length > FEED_PAGE_SIZE;
   return { posts: rows.slice(0, FEED_PAGE_SIZE).map(mapRow), hasMore };
+}
+
+/**
+ * One newest-first page of a single author's posts. The posts table, likes
+ * and comments are readable by any signed-in user under the phase A RLS
+ * policies, so counts and liked_by_me are aggregated here (no extra RPC).
+ */
+export async function fetchUserPostsPage(
+  supabase: SupabaseClient,
+  author: FeedUser,
+  viewerId: string,
+  before: string | null,
+): Promise<FeedPage> {
+  let query = supabase
+    .from("posts")
+    .select("id, author_id, body, image_path, created_at")
+    .eq("author_id", author.id)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(FEED_PAGE_SIZE + 1);
+
+  if (before) query = query.lt("created_at", before);
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  const rows = ((data ?? []) as UserPostRow[]).slice(0, FEED_PAGE_SIZE + 1);
+  const hasMore = rows.length > FEED_PAGE_SIZE;
+  const pageRows = rows.slice(0, FEED_PAGE_SIZE);
+  const ids = pageRows.map((row) => row.id);
+
+  const likeCounts = new Map<string, number>();
+  const commentCounts = new Map<string, number>();
+  const likedByMe = new Set<string>();
+
+  if (ids.length > 0) {
+    const [likesResult, commentsResult] = await Promise.all([
+      supabase.from("likes").select("post_id, user_id").in("post_id", ids),
+      supabase.from("comments").select("post_id").in("post_id", ids),
+    ]);
+    if (likesResult.error) throw likesResult.error;
+    if (commentsResult.error) throw commentsResult.error;
+
+    for (const like of (likesResult.data ?? []) as LikeRow[]) {
+      likeCounts.set(like.post_id, (likeCounts.get(like.post_id) ?? 0) + 1);
+      if (like.user_id === viewerId) likedByMe.add(like.post_id);
+    }
+    for (const comment of (commentsResult.data ?? []) as { post_id: string }[]) {
+      commentCounts.set(comment.post_id, (commentCounts.get(comment.post_id) ?? 0) + 1);
+    }
+  }
+
+  return {
+    posts: pageRows.map((row) => ({
+      id: row.id,
+      author_id: row.author_id,
+      body: row.body ?? "",
+      image_path: row.image_path,
+      created_at: row.created_at,
+      username: author.username,
+      display_name: author.display_name,
+      avatar_url: author.avatar_url,
+      like_count: likeCounts.get(row.id) ?? 0,
+      comment_count: commentCounts.get(row.id) ?? 0,
+      liked_by_me: likedByMe.has(row.id),
+    })),
+    hasMore,
+  };
+}
+
+/** All comments on one post, oldest first, with each author's public profile. */
+export async function fetchComments(
+  supabase: SupabaseClient,
+  postId: string,
+): Promise<FeedComment[]> {
+  const { data, error } = await supabase
+    .from("comments")
+    .select(
+      "id, post_id, author_id, body, created_at, profiles!comments_author_id_fkey(username, display_name, avatar_url)",
+    )
+    .eq("post_id", postId)
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
+  if (error) throw error;
+
+  return ((data ?? []) as unknown as CommentRow[]).map((row) => {
+    const author = Array.isArray(row.profiles) ? (row.profiles[0] ?? null) : row.profiles;
+    return {
+      id: row.id,
+      post_id: row.post_id,
+      author_id: row.author_id,
+      body: row.body,
+      created_at: row.created_at,
+      username: author?.username ?? "",
+      display_name: author?.display_name ?? "",
+      avatar_url: author?.avatar_url ?? null,
+    };
+  });
 }

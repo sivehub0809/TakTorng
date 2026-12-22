@@ -10,6 +10,16 @@ const GUEST_ONLY_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 /** Pages that require a signed-in session. */
 const PROTECTED_ROUTES = new Set(["/", "/people", "/profile", "/reset-password"]);
 
+/** Prefix-protected routes (public profiles live under /u/<username>). */
+const PROTECTED_PREFIXES = ["/u/"];
+
+function isProtectedPath(pathname: string): boolean {
+  return (
+    PROTECTED_ROUTES.has(pathname) ||
+    PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+  );
+}
+
 const AUTH_CACHE_HEADERS = ["cache-control", "expires", "pragma"] as const;
 
 function redirectWithAuthHeaders(url: URL, source: NextResponse): NextResponse {
@@ -63,7 +73,7 @@ export async function proxy(request: NextRequest) {
     return redirectWithAuthHeaders(url, response);
   }
 
-  if (!isSignedIn && PROTECTED_ROUTES.has(pathname)) {
+  if (!isSignedIn && isProtectedPath(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";

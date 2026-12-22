@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import { ConfigMissing } from "@/components/config-missing";
+import { HistoryTracker } from "@/components/app/history-tracker";
 import { Splash } from "@/components/splash";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -39,9 +40,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {configured ? (
           <>
             {/* Mobile-first column: fills the screen on phones, centered max-w-md panel on desktop with the soft gray page behind it. */}
-            <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col bg-background md:border-x md:border-border">
+            <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-x-clip bg-background md:border-x md:border-border">
               {children}
             </div>
+            <HistoryTracker />
             <Splash />
           </>
         ) : (

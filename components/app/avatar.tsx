@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 
-import { avatarColorIndex, getInitials } from "@/lib/feed/format";
 import { cn } from "@/lib/cn";
+import { AVATARS_BUCKET } from "@/lib/feed/constants";
+import { avatarColorIndex, getInitials } from "@/lib/feed/format";
+import { publicStorageUrl } from "@/lib/feed/storage";
 
 interface AvatarProps {
   username: string;
   displayName: string;
+  /** Storage path inside the avatars bucket (an absolute/blob/data URL is also accepted). */
   avatarUrl?: string | null;
   /** Rendered width and height in pixels. */
   size?: number;
@@ -21,12 +24,16 @@ interface AvatarProps {
  */
 export function Avatar({ username, displayName, avatarUrl, size = 40, className }: AvatarProps) {
   const [failed, setFailed] = useState(false);
+  const src =
+    avatarUrl && /^(https?:|blob:|data:)/i.test(avatarUrl)
+      ? avatarUrl
+      : publicStorageUrl(AVATARS_BUCKET, avatarUrl);
 
   useEffect(() => {
     setFailed(false);
-  }, [avatarUrl]);
+  }, [src]);
 
-  const showImage = Boolean(avatarUrl) && !failed;
+  const showImage = Boolean(src) && !failed;
   const colorIndex = avatarColorIndex(username || displayName) + 1;
 
   return (
@@ -44,7 +51,7 @@ export function Avatar({ username, displayName, avatarUrl, size = 40, className 
     >
       {showImage ? (
         <img
-          src={avatarUrl as string}
+          src={src as string}
           alt=""
           loading="lazy"
           decoding="async"

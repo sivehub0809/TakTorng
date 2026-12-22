@@ -167,6 +167,35 @@
   }
 }
 
+@keyframes screen-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes screen-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
@@ -281,6 +310,21 @@
     animation: toast-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
   }
 
+  /* Pushed screens (post detail, public profile) slide in from the right and
+     slide back out when going back. Only transform, <= 220ms. */
+  .screen-slide[data-state="open"] {
+    animation: screen-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .screen-slide[data-state="closing"] {
+    animation: screen-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  /* Realtime "new posts" pill */
+  .pill-in {
+    animation: pill-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .press,
     .spring-press,
@@ -297,7 +341,9 @@
     .like-pop,
     .sheet-backdrop[data-state],
     .sheet-panel[data-state],
-    .toast-in {
+    .toast-in,
+    .screen-slide[data-state],
+    .pill-in {
       animation: none;
     }
   }

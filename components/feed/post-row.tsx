@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
-import { HeartIcon, MoreIcon } from "@/components/ui/icons";
+import { CommentIcon, HeartIcon, MoreIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { POST_IMAGES_BUCKET } from "@/lib/feed/constants";
 import { publicStorageUrl } from "@/lib/feed/storage";
@@ -17,13 +17,14 @@ interface PostRowProps {
   isMe: boolean;
   likePending: boolean;
   onToggleLike: (postId: string) => void;
+  onOpenComments: (post: FeedPost) => void;
   onMore: (post: FeedPost) => void;
 }
 
 /**
  * Flat feed row: avatar, bold name, muted @username and time, plain-text body,
- * optional rounded image with reserved 4:3 space. "..." only on my own posts.
- * Comment action arrives in phase B2, so it is not rendered yet.
+ * optional rounded image with reserved 4:3 space. Like + comment actions.
+ * "..." only on my own posts.
  */
 export const PostRow = memo(function PostRow({
   post,
@@ -31,6 +32,7 @@ export const PostRow = memo(function PostRow({
   isMe,
   likePending,
   onToggleLike,
+  onOpenComments,
   onMore,
 }: PostRowProps) {
   const [popping, setPopping] = useState(false);
@@ -123,6 +125,16 @@ export const PostRow = memo(function PostRow({
               onAnimationEnd={() => setPopping(false)}
             />
             <span>{post.like_count}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenComments(post)}
+            aria-label={t("post.commentsLabel", { count: post.comment_count })}
+            className="press inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium tabular-nums text-muted hover:text-foreground"
+          >
+            <CommentIcon className="h-[22px] w-[22px]" />
+            <span>{post.comment_count}</span>
           </button>
         </div>
       </div>
