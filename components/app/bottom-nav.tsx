@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { HomeIcon, UserIcon, UsersIcon } from "@/components/ui/icons";
+import { HomeIcon, SearchIcon, UserIcon, UsersIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { t, type MessageKey } from "@/lib/i18n";
 
@@ -15,6 +15,7 @@ interface NavItem {
 
 const ITEMS: NavItem[] = [
   { href: "/", label: "nav.feed", Icon: HomeIcon },
+  { href: "/search", label: "nav.search", Icon: SearchIcon },
   { href: "/people", label: "nav.people", Icon: UsersIcon },
   { href: "/profile", label: "nav.profile", Icon: UserIcon },
 ];
@@ -28,7 +29,7 @@ export function BottomNav() {
       aria-label={t("nav.label")}
       className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-border/60 bg-background/85 backdrop-blur-xl"
     >
-      <div className="grid grid-cols-3 pb-[env(safe-area-inset-bottom)]">
+      <div className="grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
         {ITEMS.map(({ href, label, Icon }) => {
           const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
           return (

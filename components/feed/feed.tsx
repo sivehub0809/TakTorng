@@ -1,21 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { ComposerSheet } from "@/components/feed/composer-sheet";
 import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
-import { FeedHeader } from "@/components/feed/feed-header";
+import { FeedHeader, type FeedScope } from "@/components/feed/feed-header";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
 import { ActionButton } from "@/components/ui/action-button";
-import { ArrowUpIcon, CommentIcon, PlusIcon } from "@/components/ui/icons";
+import {
+  ArrowUpIcon,
+  CommentIcon,
+  PlusIcon,
+  SearchIcon,
+  UsersIcon,
+} from "@/components/ui/icons";
 import { Toast } from "@/components/ui/toast";
 import { fetchFeedPage } from "@/lib/feed/query";
 import type { FeedPost, FeedUser } from "@/lib/feed/types";
 import { usePostActions } from "@/lib/feed/use-post-actions";
 import { t } from "@/lib/i18n";
+import { fetchFollowingIds } from "@/lib/social/query";
 import { createClient } from "@/lib/supabase/client";
 
 interface FeedProps {
@@ -42,11 +50,16 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   const [refreshingNew, setRefreshingNew] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [scope, setScope] = useState<FeedScope>("all");
+  const [switching, setSwitching] = useState(false);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   const loadingMoreRef = useRef(false);
   const refreshingNewRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set(initialPosts.map((post) => post.id)));
+  const scopeRef = useRef<FeedScope>("all");
+  const followedIdsRef = useRef<Set<string>>(new Set([me.id]));
+  const requestIdRef = useRef(0);
 
   // Keep relative timestamps fresh while the feed is open.
   useEffect(() => {
@@ -76,6 +89,57 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     closeComments,
     adjustCommentCount,
   } = usePostActions({ me, posts, setPosts, onError: showToast });
+
+  /* ---------------------------------------------------------------------- */
+  /* For you / Following switch                                             */
+  /* ---------------------------------------------------------------------- */
+
+  const switchScope = useCallback(
+    async (next: FeedScope) => {
+      if (next === scopeRef.current) return;
+
+      scopeRef.current = next;
+      setScope(next);
+      setNewPostCount(0);
+      setLoadMoreFailed(false);
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
+      setSwitching(true);
+      const requestId = ++requestIdRef.current;
+
+      try {
+        const supabase = createClient();
+
+        if (next === "following") {
+          let ids: Set<string>;
+          try {
+            ids = await fetchFollowingIds(supabase, me.id);
+          } catch {
+            ids = new Set();
+          }
+          if (requestId !== requestIdRef.current) return;
+          followedIdsRef.current = new Set([me.id, ...ids]);
+        }
+
+        const page = await fetchFeedPage(supabase, null, next === "following");
+        if (requestId !== requestIdRef.current) return;
+
+        setPosts(page.posts);
+        setHasMore(page.hasMore);
+        setFeedFailed(false);
+        setLoadMoreFailed(false);
+        setSwitching(false);
+        window.scrollTo({ top: 0 });
+      } catch {
+        if (requestId !== requestIdRef.current) return;
+        setPosts([]);
+        setHasMore(false);
+        setFeedFailed(true);
+        setSwitching(false);
+      }
+    },
+    [me.id],
+  );
 
   /* ---------------------------------------------------------------------- */
   /* Realtime: show a "new posts" pill when someone else posts              */
@@ -110,6 +174,13 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
             const row = payload.new as { id?: string; author_id?: string };
             if (!row?.id || row.author_id === me.id) return;
             if (seenIdsRef.current.has(row.id)) return;
+            // In the Following feed only followed authors trigger the pill.
+            if (
+              scopeRef.current === "following" &&
+              (!row.author_id || !followedIdsRef.current.has(row.author_id))
+            ) {
+              return;
+            }
             setNewPostCount((count) => count + 1);
           },
         )
@@ -127,6 +198,8 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     if (refreshingNewRef.current) return;
     refreshingNewRef.current = true;
     setRefreshingNew(true);
+    const requestId = requestIdRef.current;
+    const followingOnly = scopeRef.current === "following";
 
     try {
       const supabase = createClient();
@@ -139,7 +212,8 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       let pages = 0;
 
       while (pages < 10) {
-        const page = await fetchFeedPage(supabase, cursor);
+        const page = await fetchFeedPage(supabase, cursor, followingOnly);
+        if (requestId !== requestIdRef.current) return;
         if (firstHasMore === null) firstHasMore = page.hasMore;
         if (page.posts.length === 0) break;
 
@@ -160,6 +234,8 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         cursor = page.posts[page.posts.length - 1].created_at;
       }
 
+      if (requestId !== requestIdRef.current) return;
+
       if (isEmptyFeed) {
         setPosts(collected);
         setHasMore(firstHasMore ?? false);
@@ -176,6 +252,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       setLoadMoreFailed(false);
       window.scrollTo({ top: 0 });
     } catch {
+      if (requestId !== requestIdRef.current) return;
       showToast(t("feed.newPostsError"));
     } finally {
       refreshingNewRef.current = false;
@@ -188,8 +265,10 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   /* ---------------------------------------------------------------------- */
 
   const loadMore = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMore || feedFailed) return;
+    if (loadingMoreRef.current || !hasMore || feedFailed || switching) return;
 
+    const requestId = requestIdRef.current;
+    const followingOnly = scopeRef.current === "following";
     const cursor = posts.length > 0 ? posts[posts.length - 1].created_at : null;
     loadingMoreRef.current = true;
     setLoadingMore(true);
@@ -197,24 +276,28 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
 
     try {
       const supabase = createClient();
-      const page = await fetchFeedPage(supabase, cursor);
+      const page = await fetchFeedPage(supabase, cursor, followingOnly);
+      if (requestId !== requestIdRef.current) return;
       setPosts((prev) => {
         const seen = new Set(prev.map((post) => post.id));
         return [...prev, ...page.posts.filter((post) => !seen.has(post.id))];
       });
       setHasMore(page.hasMore);
     } catch {
+      if (requestId !== requestIdRef.current) return;
       setLoadMoreFailed(true);
     } finally {
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
+      if (requestId === requestIdRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
     }
-  }, [feedFailed, hasMore, posts]);
+  }, [feedFailed, hasMore, posts, switching]);
 
   // Re-created whenever a page finishes so the observer re-checks whether the
   // sentinel is still within range (short first pages keep loading).
   useEffect(() => {
-    if (feedFailed || !hasMore || loadingMore || loadMoreFailed) return;
+    if (switching || feedFailed || !hasMore || loadingMore || loadMoreFailed) return;
     const node = sentinelRef.current;
     if (!node || typeof IntersectionObserver === "undefined") return;
 
@@ -226,14 +309,17 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [feedFailed, hasMore, loadMore, loadMoreFailed, loadingMore]);
+  }, [feedFailed, hasMore, loadMore, loadMoreFailed, loadingMore, switching]);
 
   async function retryFeed() {
     if (retrying) return;
     setRetrying(true);
+    const requestId = requestIdRef.current;
+    const followingOnly = scopeRef.current === "following";
     try {
       const supabase = createClient();
-      const page = await fetchFeedPage(supabase, null);
+      const page = await fetchFeedPage(supabase, null, followingOnly);
+      if (requestId !== requestIdRef.current) return;
       setPosts(page.posts);
       setHasMore(page.hasMore);
       setLoadMoreFailed(false);
@@ -258,10 +344,10 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(10rem_+_env(safe-area-inset-bottom))]">
-      <FeedHeader me={me} />
+      <FeedHeader me={me} scope={scope} onScopeChange={(next) => void switchScope(next)} />
 
       {newPostCount > 0 ? (
-        <div className="pointer-events-none fixed top-[calc(3.5rem+0.5rem)] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-center px-4">
+        <div className="pointer-events-none fixed top-[calc(7.25rem+0.5rem)] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-center px-4">
           <button
             type="button"
             onClick={() => void refreshNewPosts()}
@@ -279,7 +365,16 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         </div>
       ) : null}
 
-      {feedFailed && isEmpty ? (
+      {switching ? (
+        <div aria-busy="true">
+          <span role="status" className="sr-only">
+            {t("feed.loadingMore")}
+          </span>
+          <PostSkeleton />
+          <PostSkeleton />
+          <PostSkeleton />
+        </div>
+      ) : feedFailed && isEmpty ? (
         retrying ? (
           <div aria-busy="true">
             <span role="status" className="sr-only">
@@ -306,25 +401,46 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
           </section>
         )
       ) : isEmpty ? (
-        <section className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <CommentIcon className="h-9 w-9" />
-          </div>
-          <h1 className="mt-5 text-xl font-bold tracking-tight text-foreground">
-            {t("feed.emptyTitle")}
-          </h1>
-          <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-muted">
-            {t("feed.emptyBody")}
-          </p>
-          <button
-            type="button"
-            onClick={() => setComposerOpen(true)}
-            className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
-          >
-            <PlusIcon className="h-5 w-5" strokeWidth={2.2} />
-            {t("feed.writePost")}
-          </button>
-        </section>
+        scope === "following" ? (
+          <section className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <UsersIcon className="h-9 w-9" />
+            </div>
+            <h1 className="mt-5 text-xl font-bold tracking-tight text-foreground">
+              {t("feed.followingEmptyTitle")}
+            </h1>
+            <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-muted">
+              {t("feed.followingEmptyBody")}
+            </p>
+            <Link
+              href="/search"
+              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+            >
+              <SearchIcon className="h-5 w-5" />
+              {t("feed.findPeople")}
+            </Link>
+          </section>
+        ) : (
+          <section className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <CommentIcon className="h-9 w-9" />
+            </div>
+            <h1 className="mt-5 text-xl font-bold tracking-tight text-foreground">
+              {t("feed.emptyTitle")}
+            </h1>
+            <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-muted">
+              {t("feed.emptyBody")}
+            </p>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+            >
+              <PlusIcon className="h-5 w-5" strokeWidth={2.2} />
+              {t("feed.writePost")}
+            </button>
+          </section>
+        )
       ) : (
         <>
           <section aria-label={t("nav.feed")} className="flex flex-col">

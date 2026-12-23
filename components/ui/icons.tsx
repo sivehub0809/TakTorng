@@ -93,6 +93,15 @@ export function UsersIcon(props: IconProps) {
   );
 }
 
+export function SearchIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="11" cy="11" r="6.4" />
+      <path d="M15.8 15.8 20.5 20.5" />
+    </svg>
+  );
+}
+
 export function UserIcon(props: IconProps) {
   return (
     <svg {...baseProps} {...props}>

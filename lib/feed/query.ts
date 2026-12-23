@@ -80,8 +80,31 @@ function mapRow(row: FeedRow): FeedPost {
 export async function fetchFeedPage(
   supabase: SupabaseClient,
   before: string | null,
+  followingOnly = false,
 ): Promise<FeedPage> {
   const { data, error } = await supabase.rpc("get_feed", {
+    p_limit: FEED_PAGE_SIZE + 1,
+    p_before_created_at: before,
+    p_following_only: followingOnly,
+  });
+  if (error) throw error;
+
+  const rows = ((data ?? []) as FeedRow[]).slice(0, FEED_PAGE_SIZE + 1);
+  const hasMore = rows.length > FEED_PAGE_SIZE;
+  return { posts: rows.slice(0, FEED_PAGE_SIZE).map(mapRow), hasMore };
+}
+
+/**
+ * One newest-first search results page via the search_posts() RPC (matches
+ * post body and author username/display name). Same page shape as the feed.
+ */
+export async function searchPostsPage(
+  supabase: SupabaseClient,
+  query: string,
+  before: string | null,
+): Promise<FeedPage> {
+  const { data, error } = await supabase.rpc("search_posts", {
+    p_query: query,
     p_limit: FEED_PAGE_SIZE + 1,
     p_before_created_at: before,
   });

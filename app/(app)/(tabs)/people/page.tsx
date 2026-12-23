@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { PeopleDirectory } from "@/components/people/people-directory";
 import type { FeedProfile } from "@/lib/feed/types";
+import { fetchFollowingIds } from "@/lib/social/query";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -50,5 +51,19 @@ export default async function PeoplePage() {
     failed = true;
   }
 
-  return <PeopleDirectory meId={user.id} initialProfiles={profiles} initialFailed={failed} />;
+  let followingIds: string[] = [];
+  try {
+    followingIds = [...(await fetchFollowingIds(supabase, user.id))];
+  } catch {
+    // Follow buttons still work; they just start from the unfollowed state.
+  }
+
+  return (
+    <PeopleDirectory
+      meId={user.id}
+      initialProfiles={profiles}
+      initialFollowingIds={followingIds}
+      initialFailed={failed}
+    />
+  );
 }

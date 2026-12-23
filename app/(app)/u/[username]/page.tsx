@@ -5,6 +5,8 @@ import { PushedScreen } from "@/components/app/pushed-screen";
 import { ProfileScreen } from "@/components/profile/profile-screen";
 import { fetchUserPostsPage } from "@/lib/feed/query";
 import type { FeedPost, FeedProfile, FeedUser } from "@/lib/feed/types";
+import { fetchProfileStats } from "@/lib/social/query";
+import type { SocialStats } from "@/lib/social/types";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -99,11 +101,25 @@ export default async function UserProfilePage({
     initialFailed = true;
   }
 
+  let initialStats: SocialStats = {
+    followerCount: 0,
+    followingCount: 0,
+    isFollowing: false,
+    followsMe: false,
+  };
+  try {
+    initialStats = await fetchProfileStats(supabase, profile.id);
+  } catch {
+    // The profile still renders with zero counts if the stats RPC fails.
+  }
+
   return (
     <PushedScreen title={t("meta.profile")} fallbackHref="/people">
       <ProfileScreen
+        key={profile.id}
         profile={profile}
         viewer={viewer}
+        initialStats={initialStats}
         initialPosts={initialPosts}
         initialHasMore={initialHasMore}
         initialFailed={initialFailed}

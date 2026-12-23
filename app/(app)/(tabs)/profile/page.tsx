@@ -5,6 +5,8 @@ import { ScreenHeader } from "@/components/app/screen-header";
 import { ProfileScreen } from "@/components/profile/profile-screen";
 import { fetchUserPostsPage } from "@/lib/feed/query";
 import type { FeedPost, FeedProfile } from "@/lib/feed/types";
+import { fetchProfileStats } from "@/lib/social/query";
+import type { SocialStats } from "@/lib/social/types";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -65,12 +67,25 @@ export default async function ProfilePage() {
     initialFailed = true;
   }
 
+  let initialStats: SocialStats = {
+    followerCount: 0,
+    followingCount: 0,
+    isFollowing: false,
+    followsMe: false,
+  };
+  try {
+    initialStats = await fetchProfileStats(supabase, me.id);
+  } catch {
+    // The profile still renders with zero counts if the stats RPC fails.
+  }
+
   return (
     <main className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
       <ScreenHeader title={t("nav.profile")} />
       <ProfileScreen
         profile={me}
         viewer={me}
+        initialStats={initialStats}
         initialPosts={initialPosts}
         initialHasMore={initialHasMore}
         initialFailed={initialFailed}

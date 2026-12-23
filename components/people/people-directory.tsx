@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
+import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, UsersIcon } from "@/components/ui/icons";
 import type { FeedProfile } from "@/lib/feed/types";
@@ -14,6 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 interface PeopleDirectoryProps {
   meId: string;
   initialProfiles: FeedProfile[];
+  initialFollowingIds: string[];
   initialFailed: boolean;
 }
 
@@ -41,10 +43,18 @@ function PeopleSkeleton() {
  * a row opens the pushed /u/[username] profile screen. Initial data comes from
  * the server; Retry refetches in the browser.
  */
-export function PeopleDirectory({ meId, initialProfiles, initialFailed }: PeopleDirectoryProps) {
+export function PeopleDirectory({
+  meId,
+  initialProfiles,
+  initialFollowingIds,
+  initialFailed,
+}: PeopleDirectoryProps) {
   const [profiles, setProfiles] = useState<FeedProfile[]>(initialProfiles);
   const [failed, setFailed] = useState(initialFailed);
   const [retrying, setRetrying] = useState(false);
+  const [followingIds, setFollowingIds] = useState<Set<string>>(
+    () => new Set(initialFollowingIds),
+  );
 
   async function retry() {
     if (retrying) return;
@@ -128,39 +138,62 @@ export function PeopleDirectory({ meId, initialProfiles, initialFailed }: People
           {profiles.map((profile) => {
             const name = profile.display_name || profile.username;
             return (
-              <Link
+              <div
                 key={profile.id}
-                href={`/u/${profile.username}`}
-                className="press flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 hover:bg-surface/60"
+                className="flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 hover:bg-surface/60"
               >
-                <Avatar
-                  username={profile.username}
-                  displayName={name}
-                  avatarUrl={profile.avatar_url}
-                  size={44}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[15px] font-semibold text-foreground">
-                      {name}
-                    </span>
-                    {profile.id === meId ? (
-                      <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                        {t("people.you")}
+                <Link
+                  href={`/u/${profile.username}`}
+                  className="press flex min-w-0 flex-1 items-center gap-3"
+                >
+                  <Avatar
+                    username={profile.username}
+                    displayName={name}
+                    avatarUrl={profile.avatar_url}
+                    size={44}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[15px] font-semibold text-foreground">
+                        {name}
                       </span>
+                      {profile.id === meId ? (
+                        <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                          {t("people.you")}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="truncate text-[13px] leading-snug text-muted">
+                      {t("post.handle", { username: profile.username })}
+                    </p>
+                    {profile.bio ? (
+                      <p className="mt-0.5 line-clamp-1 text-[13px] leading-snug text-muted">
+                        {profile.bio}
+                      </p>
                     ) : null}
                   </div>
-                  <p className="truncate text-[13px] leading-snug text-muted">
-                    {t("post.handle", { username: profile.username })}
-                  </p>
-                  {profile.bio ? (
-                    <p className="mt-0.5 line-clamp-1 text-[13px] leading-snug text-muted">
-                      {profile.bio}
-                    </p>
+                  {profile.id === meId ? (
+                    <ChevronRightIcon className="h-5 w-5 shrink-0 text-muted" />
                   ) : null}
-                </div>
-                <ChevronRightIcon className="h-5 w-5 shrink-0 text-muted" />
-              </Link>
+                </Link>
+                {profile.id === meId ? null : (
+                  <FollowButton
+                    meId={meId}
+                    targetId={profile.id}
+                    displayName={name}
+                    initialFollowing={followingIds.has(profile.id)}
+                    size="sm"
+                    onChange={(following) => {
+                      setFollowingIds((prev) => {
+                        const next = new Set(prev);
+                        if (following) next.add(profile.id);
+                        else next.delete(profile.id);
+                        return next;
+                      });
+                    }}
+                  />
+                )}
+              </div>
             );
           })}
         </section>
