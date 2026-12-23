@@ -18,8 +18,8 @@ function getConnectSources(): string {
   }
 }
 
-// Public Storage images (feed photos, avatars) are served from the configured
-// Supabase project only.
+// Public Storage images and videos (feed photos/videos, avatars) are served
+// from the configured Supabase project only.
 function getImageSources(): string {
   const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const fallback = "https://*.supabase.co";
@@ -43,6 +43,9 @@ const contentSecurityPolicy = [
   "form-action 'self'",
   "manifest-src 'self'",
   `img-src 'self' data: blob: ${getImageSources()}`,
+  // Feed videos are served from the configured Supabase project; blob: covers
+  // the composer's local preview before upload.
+  `media-src 'self' blob: ${getImageSources()}`,
   "font-src 'self' data:",
   "style-src 'self' 'unsafe-inline'",
   // Next.js inlines the RSC payload and hydration bootstrap, so inline scripts

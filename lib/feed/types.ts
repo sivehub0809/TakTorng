@@ -12,6 +12,17 @@ export interface FeedProfile extends FeedUser {
   bio: string | null;
 }
 
+export type FeedMediaKind = "image" | "video";
+
+/** One ordered attachment of a post (photo in post-images, video in post-videos). */
+export interface FeedMedia {
+  id: string;
+  kind: FeedMediaKind;
+  /** Storage path inside the bucket, under the author's `<uid>/` folder. */
+  path: string;
+  position: number;
+}
+
 /** A comment with its author's public profile fields flattened in. */
 export interface FeedComment {
   id: string;
@@ -28,7 +39,7 @@ export interface FeedPost {
   id: string;
   author_id: string;
   body: string;
-  image_path: string | null;
+  media: FeedMedia[];
   created_at: string;
   username: string;
   display_name: string;

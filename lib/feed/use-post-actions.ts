@@ -2,7 +2,7 @@
 
 import { useState, type Dispatch, type SetStateAction } from "react";
 
-import { POST_IMAGES_BUCKET } from "@/lib/feed/constants";
+import { deleteMediaFiles } from "@/lib/feed/storage";
 import type { FeedPost, FeedUser } from "@/lib/feed/types";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
@@ -97,15 +97,9 @@ export function usePostActions({ me, posts, setPosts, onError }: UsePostActionsO
       // RLS filters rows silently; an empty result means nothing was deleted.
       if (!data || data.length === 0) throw new Error("Post was not deleted");
 
-      // Remove the stored image after the row is gone. Supabase Storage files
-      // are deleted through the Storage API, never by deleting SQL rows.
-      if (post.image_path) {
-        try {
-          await supabase.storage.from(POST_IMAGES_BUCKET).remove([post.image_path]);
-        } catch {
-          // The post is gone; a leftover file can only sit in my own folder.
-        }
-      }
+      // Remove the stored photos/video after the row is gone. Supabase Storage
+      // files are deleted through the Storage API, never by deleting SQL rows.
+      await deleteMediaFiles(supabase, post.media);
       return true;
     } catch {
       setPosts((prev) => {

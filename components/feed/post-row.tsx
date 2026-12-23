@@ -3,10 +3,9 @@
 import { memo, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
+import { PostMedia } from "@/components/feed/post-media";
 import { CommentIcon, HeartIcon, MoreIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
-import { POST_IMAGES_BUCKET } from "@/lib/feed/constants";
-import { publicStorageUrl } from "@/lib/feed/storage";
 import { formatPostTime } from "@/lib/feed/time";
 import type { FeedPost } from "@/lib/feed/types";
 import { t } from "@/lib/i18n";
@@ -36,7 +35,6 @@ export const PostRow = memo(function PostRow({
   onMore,
 }: PostRowProps) {
   const [popping, setPopping] = useState(false);
-  const imageUrl = publicStorageUrl(POST_IMAGES_BUCKET, post.image_path);
   const liked = post.liked_by_me;
   const displayName = post.display_name || post.username;
 
@@ -90,18 +88,7 @@ export const PostRow = memo(function PostRow({
           </p>
         ) : null}
 
-        {imageUrl ? (
-          <div className="mt-2.5 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface">
-            <img
-              src={imageUrl}
-              alt={t("post.imageAlt", { name: displayName })}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              className="h-full w-full object-cover"
-            />
-          </div>
-        ) : null}
+        <PostMedia media={post.media} authorName={displayName} />
 
         <div className="-ml-2 mt-1.5 flex items-center gap-1">
           <button

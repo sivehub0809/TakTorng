@@ -177,10 +177,27 @@ export function ArrowUpIcon(props: IconProps) {
   );
 }
 
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M15 5l-7 7 7 7" />
+    </svg>
+  );
+}
+
 export function ChevronRightIcon(props: IconProps) {
   return (
     <svg {...baseProps} {...props}>
       <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+export function VideoIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="3.2" y="5.4" width="13.2" height="13.2" rx="3" />
+      <path d="M16.4 10.2l4.4-2.6v8.8l-4.4-2.6" />
     </svg>
   );
 }

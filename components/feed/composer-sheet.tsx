@@ -5,16 +5,27 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { ActionButton } from "@/components/ui/action-button";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { FormMessage } from "@/components/ui/form-message";
-import { ImageIcon, XIcon } from "@/components/ui/icons";
+import { ImageIcon, VideoIcon, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import {
   ALLOWED_IMAGE_ACCEPT,
+  ALLOWED_VIDEO_ACCEPT,
   POST_BODY_MAX,
   POST_IMAGE_MAX_BYTES,
   POST_IMAGES_BUCKET,
+  POST_MEDIA_MAX,
+  POST_VIDEO_MAX_BYTES,
+  POST_VIDEOS_BUCKET,
 } from "@/lib/feed/constants";
-import { imageExtensionForType, validateImageFile } from "@/lib/feed/storage";
-import type { FeedPost, FeedUser } from "@/lib/feed/types";
+import { normalizeMedia } from "@/lib/feed/media";
+import {
+  deleteMediaFiles,
+  imageExtensionForType,
+  validateImageFile,
+  validateVideoFile,
+  videoExtensionForType,
+} from "@/lib/feed/storage";
+import type { FeedMedia, FeedPost, FeedUser } from "@/lib/feed/types";
 import { t, type MessageKey } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -26,48 +37,70 @@ interface ComposerSheetProps {
   onCreated: (post: FeedPost) => void;
 }
 
+interface PendingPhoto {
+  id: string;
+  file: File;
+  url: string;
+}
+
+interface PendingVideo {
+  file: File;
+  url: string;
+}
+
+interface CreatedPostRow {
+  id: string;
+  author_id: string;
+  body: string | null;
+  created_at: string;
+  media: unknown;
+}
+
 /**
- * "New post" bottom sheet: textarea (2000 char counter), one optional image
- * (JPG/PNG/WebP, max 5 MB) with preview + remove, inline errors, and the Post
- * button disabled while empty. Stays mounted so the exit animation plays.
+ * "New post" bottom sheet: textarea (2000 char counter), up to 5 photos or one
+ * video with previews + remove buttons, inline errors, and the Post button
+ * disabled while empty. Stays mounted so the exit animation plays.
  */
 export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetProps) {
   const hydrated = useHydrated();
   const [body, setBody] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [imageError, setImageError] = useState<MessageKey | null>(null);
+  const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [video, setVideo] = useState<PendingVideo | null>(null);
+  const [mediaError, setMediaError] = useState<MessageKey | null>(null);
   const [formError, setFormError] = useState<MessageKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const previewUrlRef = useRef<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const urlsRef = useRef<string[]>([]);
 
-  function revokePreview() {
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = null;
-    }
+  function revokeUrl(url: string | null | undefined) {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    urlsRef.current = urlsRef.current.filter((item) => item !== url);
+  }
+
+  function revokeAllUrls() {
+    for (const url of urlsRef.current) URL.revokeObjectURL(url);
+    urlsRef.current = [];
   }
 
   // Fresh form every time the sheet opens.
   useEffect(() => {
     if (!open) return;
     setBody("");
-    setFile(null);
-    setImageError(null);
+    setPhotos([]);
+    setVideo(null);
+    setMediaError(null);
     setFormError(null);
-    revokePreview();
-    setPreviewUrl(null);
+    revokeAllUrls();
   }, [open]);
 
-  // Release the object URL when the feed unmounts.
+  // Release any object URLs when the feed unmounts.
   useEffect(() => {
     return () => {
-      if (previewUrlRef.current) {
-        URL.revokeObjectURL(previewUrlRef.current);
-        previewUrlRef.current = null;
-      }
+      for (const url of urlsRef.current) URL.revokeObjectURL(url);
+      urlsRef.current = [];
     };
   }, []);
 
@@ -76,32 +109,83 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
     onClose();
   }
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+  function handlePhotosChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (files.length === 0) return;
+
+    if (video) {
+      setMediaError("feed.mediaMixError");
+      return;
+    }
+
+    const remaining = POST_MEDIA_MAX - photos.length;
+    const accepted: PendingPhoto[] = [];
+    let validationError: MessageKey | null = null;
+    let overflow = false;
+
+    for (const file of files) {
+      const invalid = validateImageFile(file, POST_IMAGE_MAX_BYTES);
+      if (invalid) {
+        validationError ??= invalid;
+        continue;
+      }
+      if (accepted.length >= remaining) {
+        overflow = true;
+        continue;
+      }
+      const url = URL.createObjectURL(file);
+      urlsRef.current.push(url);
+      accepted.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file,
+        url,
+      });
+    }
+
+    if (accepted.length > 0) {
+      setPhotos((prev) => [...prev, ...accepted]);
+    }
+    setMediaError(overflow ? "feed.photoLimitError" : validationError);
+  }
+
+  function handleVideoChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const next = input.files?.[0] ?? null;
     input.value = "";
     if (!next) return;
 
-    const invalid = validateImageFile(next, POST_IMAGE_MAX_BYTES);
-    if (invalid) {
-      setImageError(invalid);
+    if (photos.length > 0) {
+      setMediaError("feed.mediaMixError");
       return;
     }
 
-    setImageError(null);
-    revokePreview();
+    const invalid = validateVideoFile(next, POST_VIDEO_MAX_BYTES);
+    if (invalid) {
+      setMediaError(invalid);
+      return;
+    }
+
+    setMediaError(null);
+    revokeUrl(video?.url);
     const url = URL.createObjectURL(next);
-    previewUrlRef.current = url;
-    setPreviewUrl(url);
-    setFile(next);
+    urlsRef.current.push(url);
+    setVideo({ file: next, url });
   }
 
-  function removePhoto() {
-    revokePreview();
-    setPreviewUrl(null);
-    setFile(null);
-    setImageError(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+  function removePhoto(id: string) {
+    const target = photos.find((item) => item.id === id);
+    revokeUrl(target?.url);
+    setPhotos((prev) => prev.filter((item) => item.id !== id));
+    setMediaError(null);
+  }
+
+  function removeVideo() {
+    revokeUrl(video?.url);
+    setVideo(null);
+    setMediaError(null);
+    if (videoInputRef.current) videoInputRef.current.value = "";
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -109,66 +193,89 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
     if (submitting) return;
 
     const trimmed = body.trim();
-    if (!trimmed && !file) return;
+    const hasMedia = photos.length > 0 || video !== null;
+    if (!trimmed && !hasMedia) return;
     if (trimmed.length > POST_BODY_MAX) {
       setFormError("feed.bodyTooLong");
       return;
     }
 
-    setImageError(null);
+    setMediaError(null);
     setFormError(null);
     setSubmitting(true);
 
-    let uploadedPath: string | null = null;
+    const uploaded: { kind: FeedMedia["kind"]; path: string }[] = [];
+    let supabase: ReturnType<typeof createClient> | null = null;
+    let created = false;
 
     try {
-      const supabase = createClient();
+      supabase = createClient();
 
-      if (file) {
-        const path = `${me.id}/${crypto.randomUUID()}.${imageExtensionForType(file.type)}`;
+      for (const photo of photos) {
+        const path = `${me.id}/${crypto.randomUUID()}.${imageExtensionForType(photo.file.type)}`;
         const { error: uploadError } = await supabase.storage
           .from(POST_IMAGES_BUCKET)
-          .upload(path, file, {
-            contentType: file.type,
+          .upload(path, photo.file, {
+            contentType: photo.file.type,
             cacheControl: "31536000",
             upsert: false,
           });
 
         if (uploadError) {
           const message = uploadError.message ?? "";
-          if (/mime|type/i.test(message)) setImageError("feed.imageTypeError");
-          else if (/size|too large|exceeded/i.test(message)) setImageError("feed.imageSizeError");
-          else setFormError("feed.postError");
+          if (/mime|type/i.test(message)) setMediaError("feed.imageTypeError");
+          else if (/size|too large|exceeded/i.test(message)) {
+            setMediaError("feed.imageSizeError");
+          } else setFormError("feed.postError");
           return;
         }
-        uploadedPath = path;
+        uploaded.push({ kind: "image", path });
       }
 
-      const { data, error } = await supabase
-        .from("posts")
-        .insert({ author_id: me.id, body: trimmed, image_path: uploadedPath })
-        .select("id, author_id, body, image_path, created_at")
-        .single();
+      if (video) {
+        const path = `${me.id}/${crypto.randomUUID()}.${videoExtensionForType(video.file.type)}`;
+        const { error: uploadError } = await supabase.storage
+          .from(POST_VIDEOS_BUCKET)
+          .upload(path, video.file, {
+            contentType: video.file.type,
+            cacheControl: "31536000",
+            upsert: false,
+          });
+
+        if (uploadError) {
+          const message = uploadError.message ?? "";
+          if (/mime|type/i.test(message)) setMediaError("feed.videoTypeError");
+          else if (/size|too large|exceeded/i.test(message)) {
+            setMediaError("feed.videoSizeError");
+          } else setFormError("feed.postError");
+          return;
+        }
+        uploaded.push({ kind: "video", path });
+      }
+
+      const { data, error } = await supabase.rpc("create_post", {
+        p_body: trimmed,
+        p_media: uploaded.map((item) => ({ kind: item.kind, path: item.path })),
+      });
 
       if (error || !data) {
-        // Do not leave an orphaned upload behind when the row was rejected.
-        if (uploadedPath) {
-          try {
-            await supabase.storage.from(POST_IMAGES_BUCKET).remove([uploadedPath]);
-          } catch {
-            // Best effort; the file can only live in my own folder.
-          }
-        }
         setFormError("feed.postError");
         return;
       }
 
+      const row = (Array.isArray(data) ? data[0] : data) as CreatedPostRow | null;
+      if (!row?.id) {
+        setFormError("feed.postError");
+        return;
+      }
+
+      created = true;
       onCreated({
-        id: data.id as string,
-        author_id: data.author_id as string,
-        body: (data.body as string | null) ?? "",
-        image_path: (data.image_path as string | null) ?? null,
-        created_at: data.created_at as string,
+        id: row.id,
+        author_id: row.author_id,
+        body: row.body ?? "",
+        media: normalizeMedia(row.media),
+        created_at: row.created_at,
         username: me.username,
         display_name: me.display_name,
         avatar_url: me.avatar_url,
@@ -179,11 +286,16 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
     } catch {
       setFormError("feed.postError");
     } finally {
+      // Do not leave orphaned uploads behind when the post was rejected.
+      if (!created && supabase && uploaded.length > 0) {
+        await deleteMediaFiles(supabase, uploaded);
+      }
       setSubmitting(false);
     }
   }
 
-  const isEmpty = body.trim().length === 0 && !file;
+  const isEmpty = body.trim().length === 0 && photos.length === 0 && video === null;
+  const photosFull = photos.length >= POST_MEDIA_MAX;
 
   return (
     <BottomSheet
@@ -208,28 +320,47 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
         />
 
         <input
-          ref={fileInputRef}
+          ref={photoInputRef}
           type="file"
           accept={ALLOWED_IMAGE_ACCEPT}
+          multiple
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          onChange={handleFileChange}
+          onChange={handlePhotosChange}
+        />
+        <input
+          ref={videoInputRef}
+          type="file"
+          accept={ALLOWED_VIDEO_ACCEPT}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={handleVideoChange}
         />
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={submitting}
+            onClick={() => photoInputRef.current?.click()}
+            disabled={submitting || video !== null || photosFull}
             className="press inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImageIcon className="h-5 w-5" />
-            {t(file ? "feed.changePhoto" : "feed.addPhoto")}
+            {t("feed.addPhotos")}
+          </button>
+          <button
+            type="button"
+            onClick={() => videoInputRef.current?.click()}
+            disabled={submitting || video !== null || photos.length > 0}
+            className="press inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <VideoIcon className="h-5 w-5" />
+            {t("feed.addVideo")}
           </button>
           <span
             className={cn(
-              "text-xs tabular-nums",
+              "ml-auto text-xs tabular-nums",
               body.length >= POST_BODY_MAX ? "text-danger" : "text-muted",
             )}
           >
@@ -237,24 +368,67 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
           </span>
         </div>
 
-        {previewUrl ? (
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface">
-            <img src={previewUrl} alt="" className="h-full w-full object-cover" />
+        {photos.length > 0 ? (
+          <div>
+            <p className="mb-1.5 text-[13px] text-muted">
+              {t("feed.photoCount", { count: photos.length, max: POST_MEDIA_MAX })}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {photos.map((photo, index) => (
+                <div
+                  key={photo.id}
+                  className="relative aspect-square overflow-hidden rounded-xl bg-surface"
+                >
+                  <img
+                    src={photo.url}
+                    alt=""
+                    draggable={false}
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePhoto(photo.id)}
+                    disabled={submitting}
+                    aria-label={t("feed.removePhoto", { index: index + 1 })}
+                    className="press absolute top-0 right-0 flex h-11 w-11 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-background/90 text-foreground">
+                      <XIcon className="h-4 w-4" />
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {video ? (
+          <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-viewer">
+            <video
+              src={video.url}
+              controls
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-contain"
+            />
             <button
               type="button"
-              onClick={removePhoto}
+              onClick={removeVideo}
               disabled={submitting}
-              aria-label={t("feed.removePhoto")}
-              className="press absolute top-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-background/90 text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label={t("feed.removeVideo")}
+              className="press absolute top-1 right-1 flex h-11 w-11 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <XIcon className="h-5 w-5" />
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground">
+                <XIcon className="h-4 w-4" />
+              </span>
             </button>
           </div>
-        ) : (
-          <p className="text-[13px] leading-snug text-muted">{t("feed.photoHint")}</p>
-        )}
+        ) : null}
 
-        {imageError ? <FormMessage tone="error">{t(imageError)}</FormMessage> : null}
+        <p className="text-[13px] leading-snug text-muted">{t("feed.photoHint")}</p>
+
+        {mediaError ? <FormMessage tone="error">{t(mediaError)}</FormMessage> : null}
         {formError ? <FormMessage tone="error">{t(formError)}</FormMessage> : null}
 
         <ActionButton

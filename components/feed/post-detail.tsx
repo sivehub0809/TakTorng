@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 
 import { Avatar } from "@/components/app/avatar";
 import { DeleteCommentSheet } from "@/components/feed/delete-comment-sheet";
+import { PostMedia } from "@/components/feed/post-media";
 import { ActionButton } from "@/components/ui/action-button";
 import { FormMessage } from "@/components/ui/form-message";
 import {
@@ -21,9 +22,8 @@ import {
   SendIcon,
 } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
-import { COMMENT_BODY_MAX, POST_IMAGES_BUCKET } from "@/lib/feed/constants";
+import { COMMENT_BODY_MAX } from "@/lib/feed/constants";
 import { fetchComments } from "@/lib/feed/query";
-import { publicStorageUrl } from "@/lib/feed/storage";
 import { formatPostTime } from "@/lib/feed/time";
 import type { FeedComment, FeedPost, FeedUser } from "@/lib/feed/types";
 import { t, type MessageKey } from "@/lib/i18n";
@@ -363,7 +363,6 @@ export function PostDetail({
 
   const state = closing ? "closing" : "open";
   const displayName = current.display_name || current.username;
-  const imageUrl = publicStorageUrl(POST_IMAGES_BUCKET, current.image_path);
 
   return createPortal(
     <section
@@ -427,18 +426,7 @@ export function PostDetail({
                 </p>
               ) : null}
 
-              {imageUrl ? (
-                <div className="mt-2.5 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface">
-                  <img
-                    src={imageUrl}
-                    alt={t("post.imageAlt", { name: displayName })}
-                    loading="lazy"
-                    decoding="async"
-                    draggable={false}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              ) : null}
+              <PostMedia key={current.id} media={current.media} authorName={displayName} />
 
               <div className="-ml-2 mt-1.5 flex items-center">
                 <button

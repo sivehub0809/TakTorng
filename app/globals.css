@@ -28,6 +28,10 @@
 
   --scrim: rgb(9 9 11 / 0.45);
 
+  /* Full-screen media surfaces (photo viewer, video frames) stay dark in both themes. */
+  --viewer: #09090b;
+  --viewer-foreground: #ffffff;
+
   /* Deterministic avatar palette (picked from the username) with white initials. */
   --avatar-foreground: #ffffff;
   --avatar-1: #0f766e;
@@ -98,6 +102,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-scrim: var(--scrim);
+  --color-viewer: var(--viewer);
+  --color-viewer-foreground: var(--viewer-foreground);
   --color-avatar-foreground: var(--avatar-foreground);
   --font-sans: var(--font-stack);
 }
@@ -228,6 +234,15 @@
   }
   to {
     opacity: 0;
+  }
+}
+
+@keyframes viewer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -373,11 +388,22 @@
     animation: welcome-fade-out 300ms ease-in both;
   }
 
+  /* Full-screen photo viewer fade-in (opacity only, 160ms) and slide track
+     (transform only, 200ms; disabled under reduced motion). */
+  .viewer-in {
+    animation: viewer-in 160ms ease-out both;
+  }
+
+  .viewer-track {
+    transition: transform 200ms ease-out;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .press,
     .spring-press,
     .splash-fade,
-    .strength-bar {
+    .strength-bar,
+    .viewer-track {
       transition: none;
     }
 
@@ -394,7 +420,8 @@
     .pill-in,
     .welcome-logo,
     .welcome-text,
-    .welcome-screen[data-state] {
+    .welcome-screen[data-state],
+    .viewer-in {
       animation: none;
     }
   }

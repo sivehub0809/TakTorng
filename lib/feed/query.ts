@@ -1,13 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { FEED_PAGE_SIZE } from "./constants";
+import { normalizeMedia } from "./media";
 import type { FeedComment, FeedPost, FeedUser } from "./types";
 
 interface FeedRow {
   id: string;
   author_id: string;
   body: string | null;
-  image_path: string | null;
   created_at: string;
   username: string | null;
   display_name: string | null;
@@ -15,14 +15,15 @@ interface FeedRow {
   like_count: number | string | null;
   comment_count: number | string | null;
   liked_by_me: boolean | null;
+  media: unknown;
 }
 
 interface UserPostRow {
   id: string;
   author_id: string;
   body: string | null;
-  image_path: string | null;
   created_at: string;
+  post_media: unknown;
 }
 
 interface LikeRow {
@@ -60,7 +61,7 @@ function mapRow(row: FeedRow): FeedPost {
     id: row.id,
     author_id: row.author_id,
     body: row.body ?? "",
-    image_path: row.image_path,
+    media: normalizeMedia(row.media),
     created_at: row.created_at,
     username: row.username ?? "",
     display_name: row.display_name ?? "",
@@ -92,9 +93,10 @@ export async function fetchFeedPage(
 }
 
 /**
- * One newest-first page of a single author's posts. The posts table, likes
- * and comments are readable by any signed-in user under the phase A RLS
- * policies, so counts and liked_by_me are aggregated here (no extra RPC).
+ * One newest-first page of a single author's posts. The posts table, likes,
+ * comments and post_media are readable by any signed-in user under RLS, so
+ * counts and liked_by_me are aggregated here (no extra RPC). Media comes from
+ * the embedded post_media relation, ordered by position.
  */
 export async function fetchUserPostsPage(
   supabase: SupabaseClient,
@@ -104,7 +106,7 @@ export async function fetchUserPostsPage(
 ): Promise<FeedPage> {
   let query = supabase
     .from("posts")
-    .select("id, author_id, body, image_path, created_at")
+    .select("id, author_id, body, created_at, post_media(id, kind, storage_path, position)")
     .eq("author_id", author.id)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -115,7 +117,7 @@ export async function fetchUserPostsPage(
   const { data, error } = await query;
   if (error) throw error;
 
-  const rows = ((data ?? []) as UserPostRow[]).slice(0, FEED_PAGE_SIZE + 1);
+  const rows = ((data ?? []) as unknown as UserPostRow[]).slice(0, FEED_PAGE_SIZE + 1);
   const hasMore = rows.length > FEED_PAGE_SIZE;
   const pageRows = rows.slice(0, FEED_PAGE_SIZE);
   const ids = pageRows.map((row) => row.id);
@@ -146,7 +148,7 @@ export async function fetchUserPostsPage(
       id: row.id,
       author_id: row.author_id,
       body: row.body ?? "",
-      image_path: row.image_path,
+      media: normalizeMedia(row.post_media),
       created_at: row.created_at,
       username: author.username,
       display_name: author.display_name,
