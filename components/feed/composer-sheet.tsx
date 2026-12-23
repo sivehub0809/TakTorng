@@ -282,6 +282,8 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
         like_count: 0,
         comment_count: 0,
         liked_by_me: false,
+        repost_count: 0,
+        reposted_by_me: false,
       });
     } catch {
       setFormError("feed.postError");

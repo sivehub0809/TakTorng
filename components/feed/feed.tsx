@@ -10,6 +10,7 @@ import { FeedHeader, type FeedScope } from "@/components/feed/feed-header";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { ShareSheet } from "@/components/feed/share-sheet";
 import { ActionButton } from "@/components/ui/action-button";
 import {
   ArrowUpIcon,
@@ -80,6 +81,8 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   const {
     pendingLikes,
     toggleLike,
+    pendingReposts,
+    toggleRepost,
     deletingPost,
     openDelete,
     closeDelete,
@@ -88,6 +91,9 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     openComments,
     closeComments,
     adjustCommentCount,
+    sharingPost,
+    openShare,
+    closeShare,
   } = usePostActions({ me, posts, setPosts, onError: showToast });
 
   /* ---------------------------------------------------------------------- */
@@ -451,8 +457,11 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
                 now={now}
                 isMe={post.author_id === me.id}
                 likePending={pendingLikes.has(post.id)}
+                repostPending={pendingReposts.has(post.id)}
                 onToggleLike={toggleLike}
+                onToggleRepost={toggleRepost}
                 onOpenComments={openComments}
+                onShare={openShare}
                 onMore={openDelete}
               />
             ))}
@@ -513,10 +522,15 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         post={activeCommentPost}
         me={me}
         likePending={activeCommentPost ? pendingLikes.has(activeCommentPost.id) : false}
+        repostPending={activeCommentPost ? pendingReposts.has(activeCommentPost.id) : false}
         onToggleLike={toggleLike}
+        onToggleRepost={toggleRepost}
+        onShare={openShare}
         onClose={closeComments}
         onAdjustCommentCount={adjustCommentCount}
+        shareOpen={Boolean(sharingPost)}
       />
+      <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
     </main>

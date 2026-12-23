@@ -228,3 +228,42 @@ export function PencilIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function RepostIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M16.6 3.4 20 6.8l-3.4 3.4" />
+      <path d="M4 11V9.4A2.6 2.6 0 0 1 6.6 6.8H20" />
+      <path d="M7.4 20.6 4 17.2l3.4-3.4" />
+      <path d="M20 13v1.6a2.6 2.6 0 0 1-2.6 2.6H4" />
+    </svg>
+  );
+}
+
+export function ShareIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 15V3.6" />
+      <path d="M8.2 7.2 12 3.4l3.8 3.8" />
+      <path d="M5 12.4v6.2a1.6 1.6 0 0 0 1.6 1.6h10.8a1.6 1.6 0 0 0 1.6-1.6v-6.2" />
+    </svg>
+  );
+}
+
+export function LinkIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M10.2 13.6a4.6 4.6 0 0 0 6.5 0l2.4-2.4a4.6 4.6 0 0 0-6.5-6.5l-1.3 1.3" />
+      <path d="M13.8 10.4a4.6 4.6 0 0 0-6.5 0l-2.4 2.4a4.6 4.6 0 0 0 6.5 6.5l1.3-1.3" />
+    </svg>
+  );
+}
+
+export function ReplyIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M9.2 14.2 4.6 9.6l4.6-4.6" />
+      <path d="M4.6 9.6h10.2a5.4 5.4 0 0 1 5.4 5.4v4.2" />
+    </svg>
+  );
+}

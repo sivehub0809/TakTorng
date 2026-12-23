@@ -16,6 +16,7 @@ import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { ShareSheet } from "@/components/feed/share-sheet";
 import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { SearchIcon, UsersIcon, XIcon } from "@/components/ui/icons";
@@ -227,6 +228,8 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
   const {
     pendingLikes,
     toggleLike,
+    pendingReposts,
+    toggleRepost,
     deletingPost,
     openDelete,
     closeDelete,
@@ -235,6 +238,9 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
     openComments,
     closeComments,
     adjustCommentCount,
+    sharingPost,
+    openShare,
+    closeShare,
   } = usePostActions({ me, posts, setPosts, onError: showToast });
 
   // Debounce typing (300ms); clearing the field applies immediately.
@@ -569,8 +575,11 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
                 now={now}
                 isMe={post.author_id === me.id}
                 likePending={pendingLikes.has(post.id)}
+                repostPending={pendingReposts.has(post.id)}
                 onToggleLike={toggleLike}
+                onToggleRepost={toggleRepost}
                 onOpenComments={openComments}
+                onShare={openShare}
                 onMore={openDelete}
               />
             ))}
@@ -624,10 +633,15 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
         post={activeCommentPost}
         me={me}
         likePending={activeCommentPost ? pendingLikes.has(activeCommentPost.id) : false}
+        repostPending={activeCommentPost ? pendingReposts.has(activeCommentPost.id) : false}
         onToggleLike={toggleLike}
+        onToggleRepost={toggleRepost}
+        onShare={openShare}
         onClose={closeComments}
         onAdjustCommentCount={adjustCommentCount}
+        shareOpen={Boolean(sharingPost)}
       />
+      <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
     </main>

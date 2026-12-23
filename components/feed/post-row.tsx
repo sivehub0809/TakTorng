@@ -4,7 +4,13 @@ import { memo, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { PostMedia } from "@/components/feed/post-media";
-import { CommentIcon, HeartIcon, MoreIcon } from "@/components/ui/icons";
+import {
+  CommentIcon,
+  HeartIcon,
+  MoreIcon,
+  RepostIcon,
+  ShareIcon,
+} from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { formatPostTime } from "@/lib/feed/time";
 import type { FeedPost } from "@/lib/feed/types";
@@ -15,14 +21,17 @@ interface PostRowProps {
   now: number;
   isMe: boolean;
   likePending: boolean;
+  repostPending: boolean;
   onToggleLike: (postId: string) => void;
+  onToggleRepost: (postId: string) => void;
   onOpenComments: (post: FeedPost) => void;
+  onShare: (post: FeedPost) => void;
   onMore: (post: FeedPost) => void;
 }
 
 /**
  * Flat feed row: avatar, bold name, muted @username and time, plain-text body,
- * optional rounded image with reserved 4:3 space. Like + comment actions.
+ * optional rounded media. Like, comment, repost and share actions.
  * "..." only on my own posts.
  */
 export const PostRow = memo(function PostRow({
@@ -30,12 +39,16 @@ export const PostRow = memo(function PostRow({
   now,
   isMe,
   likePending,
+  repostPending,
   onToggleLike,
+  onToggleRepost,
   onOpenComments,
+  onShare,
   onMore,
 }: PostRowProps) {
   const [popping, setPopping] = useState(false);
   const liked = post.liked_by_me;
+  const reposted = post.reposted_by_me;
   const displayName = post.display_name || post.username;
 
   return (
@@ -90,7 +103,7 @@ export const PostRow = memo(function PostRow({
 
         <PostMedia media={post.media} authorName={displayName} />
 
-        <div className="-ml-2 mt-1.5 flex items-center gap-1">
+        <div className="-ml-2 mt-1.5 flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => {
@@ -102,7 +115,7 @@ export const PostRow = memo(function PostRow({
             aria-busy={likePending || undefined}
             aria-label={t(liked ? "post.unlike" : "post.like")}
             className={cn(
-              "press inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium tabular-nums disabled:cursor-default",
+              "press inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums disabled:cursor-default",
               liked ? "text-danger" : "text-muted hover:text-foreground",
             )}
           >
@@ -118,10 +131,35 @@ export const PostRow = memo(function PostRow({
             type="button"
             onClick={() => onOpenComments(post)}
             aria-label={t("post.commentsLabel", { count: post.comment_count })}
-            className="press inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium tabular-nums text-muted hover:text-foreground"
+            className="press inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums text-muted hover:text-foreground"
           >
             <CommentIcon className="h-[22px] w-[22px]" />
             <span>{post.comment_count}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleRepost(post.id)}
+            disabled={repostPending}
+            aria-pressed={reposted}
+            aria-busy={repostPending || undefined}
+            aria-label={t(reposted ? "post.unrepost" : "post.repost")}
+            className={cn(
+              "press inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums disabled:cursor-default",
+              reposted ? "text-success" : "text-muted hover:text-foreground",
+            )}
+          >
+            <RepostIcon className="h-[22px] w-[22px]" />
+            <span>{post.repost_count}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onShare(post)}
+            aria-label={t("post.share")}
+            className="press inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground"
+          >
+            <ShareIcon className="h-[21px] w-[21px]" />
           </button>
         </div>
       </div>

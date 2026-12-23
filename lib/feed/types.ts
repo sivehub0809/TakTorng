@@ -27,6 +27,8 @@ export interface FeedMedia {
 export interface FeedComment {
   id: string;
   post_id: string;
+  /** Top-level comment this replies to (replies are one level deep). */
+  parent_id: string | null;
   author_id: string;
   body: string;
   created_at: string;
@@ -47,4 +49,6 @@ export interface FeedPost {
   like_count: number;
   comment_count: number;
   liked_by_me: boolean;
+  repost_count: number;
+  reposted_by_me: boolean;
 }

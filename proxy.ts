@@ -10,8 +10,8 @@ const GUEST_ONLY_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 /** Pages that require a signed-in session. */
 const PROTECTED_ROUTES = new Set(["/", "/search", "/people", "/profile", "/reset-password"]);
 
-/** Prefix-protected routes (public profiles live under /u/<username>). */
-const PROTECTED_PREFIXES = ["/u/"];
+/** Prefix-protected routes (public profiles live under /u/<username>, posts under /p/<id>). */
+const PROTECTED_PREFIXES = ["/u/", "/p/"];
 
 function isProtectedPath(pathname: string): boolean {
   return (

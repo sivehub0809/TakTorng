@@ -6,6 +6,7 @@ import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { ShareSheet } from "@/components/feed/share-sheet";
 import { ActionButton } from "@/components/ui/action-button";
 import { CommentIcon } from "@/components/ui/icons";
 import { Toast } from "@/components/ui/toast";
@@ -75,6 +76,8 @@ export function ProfilePosts({
   const {
     pendingLikes,
     toggleLike,
+    pendingReposts,
+    toggleRepost,
     deletingPost,
     openDelete,
     closeDelete,
@@ -83,6 +86,9 @@ export function ProfilePosts({
     openComments,
     closeComments,
     adjustCommentCount,
+    sharingPost,
+    openShare,
+    closeShare,
   } = usePostActions({ me, posts, setPosts, onError: showToast });
 
   const loadMore = useCallback(async () => {
@@ -203,8 +209,11 @@ export function ProfilePosts({
               now={now}
               isMe={post.author_id === me.id}
               likePending={pendingLikes.has(post.id)}
+              repostPending={pendingReposts.has(post.id)}
               onToggleLike={toggleLike}
+              onToggleRepost={toggleRepost}
               onOpenComments={openComments}
+              onShare={openShare}
               onMore={openDelete}
             />
           );
@@ -252,10 +261,17 @@ export function ProfilePosts({
         likePending={
           activeCommentPost ? pendingLikes.has(activeCommentPost.id) : false
         }
+        repostPending={
+          activeCommentPost ? pendingReposts.has(activeCommentPost.id) : false
+        }
         onToggleLike={toggleLike}
+        onToggleRepost={toggleRepost}
+        onShare={openShare}
         onClose={closeComments}
         onAdjustCommentCount={adjustCommentCount}
+        shareOpen={Boolean(sharingPost)}
       />
+      <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
     </>

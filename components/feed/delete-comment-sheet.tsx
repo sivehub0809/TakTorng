@@ -11,6 +11,8 @@ import { t } from "@/lib/i18n";
 interface DeleteCommentSheetProps {
   /** The comment whose delete sheet is open, or null when closed. */
   comment: FeedComment | null;
+  /** Number of replies that will be removed with this comment. */
+  replyCount?: number;
   onClose: () => void;
   /** Resolves true when deleted; false restores it in the comments list. */
   onDelete: (comment: FeedComment) => Promise<boolean>;
@@ -21,7 +23,12 @@ interface DeleteCommentSheetProps {
  * of the comment, a loading state on the delete button and an inline error if
  * the delete fails. Stays mounted so the exit animation can play.
  */
-export function DeleteCommentSheet({ comment, onClose, onDelete }: DeleteCommentSheetProps) {
+export function DeleteCommentSheet({
+  comment,
+  replyCount = 0,
+  onClose,
+  onDelete,
+}: DeleteCommentSheetProps) {
   const [shown, setShown] = useState<FeedComment | null>(comment);
   const [deleting, setDeleting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -62,7 +69,7 @@ export function DeleteCommentSheet({ comment, onClose, onDelete }: DeleteComment
           </p>
         ) : null}
         <p className="text-center text-[15px] leading-relaxed text-muted">
-          {t("comments.deleteBody")}
+          {t(replyCount > 0 ? "comments.deleteWithRepliesBody" : "comments.deleteBody")}
         </p>
 
         {failed ? <FormMessage tone="error">{t("comments.deleteError")}</FormMessage> : null}

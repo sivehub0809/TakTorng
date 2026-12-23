@@ -16,14 +16,17 @@ interface UsePostActionsOptions {
 }
 
 /**
- * Shared optimistic actions for a list of posts: like toggle, delete my post
- * (with restore at the old index on failure) and the post screen's comment
- * count adjustments. Used by the feed and by profile post lists.
+ * Shared optimistic actions for a list of posts: like and repost toggles,
+ * delete my post (with restore at the old index on failure), the share sheet
+ * state and the post screen's comment count adjustments. Used by the feed,
+ * profile post lists, search results and the /p/[id] deep-link screen.
  */
 export function usePostActions({ me, posts, setPosts, onError }: UsePostActionsOptions) {
   const [pendingLikes, setPendingLikes] = useState<Set<string>>(() => new Set());
+  const [pendingReposts, setPendingReposts] = useState<Set<string>>(() => new Set());
   const [deletingPost, setDeletingPost] = useState<FeedPost | null>(null);
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
+  const [sharingPost, setSharingPost] = useState<FeedPost | null>(null);
 
   async function toggleLike(postId: string) {
     if (pendingLikes.has(postId)) return;
@@ -81,6 +84,62 @@ export function usePostActions({ me, posts, setPosts, onError }: UsePostActionsO
     }
   }
 
+  async function toggleRepost(postId: string) {
+    if (pendingReposts.has(postId)) return;
+    const target = posts.find((post) => post.id === postId);
+    if (!target) return;
+
+    const nextReposted = !target.reposted_by_me;
+    const previousReposted = target.reposted_by_me;
+    const previousCount = target.repost_count;
+
+    setPendingReposts((prev) => new Set(prev).add(postId));
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === postId
+          ? {
+              ...post,
+              reposted_by_me: nextReposted,
+              repost_count: Math.max(0, post.repost_count + (nextReposted ? 1 : -1)),
+            }
+          : post,
+      ),
+    );
+
+    try {
+      const supabase = createClient();
+      if (nextReposted) {
+        const { error } = await supabase
+          .from("reposts")
+          .insert({ post_id: postId, user_id: me.id });
+        // 23505 = already reposted in another tab; the end state is the same.
+        if (error && error.code !== "23505") throw error;
+      } else {
+        const { error } = await supabase
+          .from("reposts")
+          .delete()
+          .eq("post_id", postId)
+          .eq("user_id", me.id);
+        if (error) throw error;
+      }
+    } catch {
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? { ...post, reposted_by_me: previousReposted, repost_count: previousCount }
+            : post,
+        ),
+      );
+      onError(t("post.repostError"));
+    } finally {
+      setPendingReposts((prev) => {
+        const next = new Set(prev);
+        next.delete(postId);
+        return next;
+      });
+    }
+  }
+
   async function deletePost(post: FeedPost): Promise<boolean> {
     const index = posts.findIndex((item) => item.id === post.id);
     setPosts((prev) => prev.filter((item) => item.id !== post.id));
@@ -129,6 +188,8 @@ export function usePostActions({ me, posts, setPosts, onError }: UsePostActionsO
   return {
     pendingLikes,
     toggleLike,
+    pendingReposts,
+    toggleRepost,
     deletingPost,
     openDelete: (post: FeedPost) => setDeletingPost(post),
     closeDelete: () => setDeletingPost(null),
@@ -137,5 +198,10 @@ export function usePostActions({ me, posts, setPosts, onError }: UsePostActionsO
     openComments: (post: FeedPost) => setCommentPostId(post.id),
     closeComments: () => setCommentPostId(null),
     adjustCommentCount,
+    sharingPost,
+    openShare: (post: FeedPost) => setSharingPost(post),
+    closeShare: () => {
+      setSharingPost(null);
+    },
   };
 }

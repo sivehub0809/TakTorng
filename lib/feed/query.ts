@@ -15,6 +15,8 @@ interface FeedRow {
   like_count: number | string | null;
   comment_count: number | string | null;
   liked_by_me: boolean | null;
+  repost_count: number | string | null;
+  reposted_by_me: boolean | null;
   media: unknown;
 }
 
@@ -40,15 +42,29 @@ interface CommentAuthorRow {
 interface CommentRow {
   id: string;
   post_id: string;
+  parent_id: string | null;
   author_id: string;
   body: string;
   created_at: string;
   profiles: CommentAuthorRow | CommentAuthorRow[] | null;
 }
 
+interface SinglePostRow {
+  id: string;
+  author_id: string;
+  body: string | null;
+  created_at: string;
+  post_media: unknown;
+}
+
 export interface FeedPage {
   posts: FeedPost[];
   hasMore: boolean;
+}
+
+export interface PostWithComments {
+  post: FeedPost;
+  comments: FeedComment[];
 }
 
 function toCount(value: number | string | null | undefined): number {
@@ -69,6 +85,8 @@ function mapRow(row: FeedRow): FeedPost {
     like_count: toCount(row.like_count),
     comment_count: toCount(row.comment_count),
     liked_by_me: Boolean(row.liked_by_me),
+    repost_count: toCount(row.repost_count),
+    reposted_by_me: Boolean(row.reposted_by_me),
   };
 }
 
@@ -147,15 +165,19 @@ export async function fetchUserPostsPage(
 
   const likeCounts = new Map<string, number>();
   const commentCounts = new Map<string, number>();
+  const repostCounts = new Map<string, number>();
   const likedByMe = new Set<string>();
+  const repostedByMe = new Set<string>();
 
   if (ids.length > 0) {
-    const [likesResult, commentsResult] = await Promise.all([
+    const [likesResult, commentsResult, repostsResult] = await Promise.all([
       supabase.from("likes").select("post_id, user_id").in("post_id", ids),
       supabase.from("comments").select("post_id").in("post_id", ids),
+      supabase.from("reposts").select("post_id, user_id").in("post_id", ids),
     ]);
     if (likesResult.error) throw likesResult.error;
     if (commentsResult.error) throw commentsResult.error;
+    if (repostsResult.error) throw repostsResult.error;
 
     for (const like of (likesResult.data ?? []) as LikeRow[]) {
       likeCounts.set(like.post_id, (likeCounts.get(like.post_id) ?? 0) + 1);
@@ -163,6 +185,10 @@ export async function fetchUserPostsPage(
     }
     for (const comment of (commentsResult.data ?? []) as { post_id: string }[]) {
       commentCounts.set(comment.post_id, (commentCounts.get(comment.post_id) ?? 0) + 1);
+    }
+    for (const repost of (repostsResult.data ?? []) as LikeRow[]) {
+      repostCounts.set(repost.post_id, (repostCounts.get(repost.post_id) ?? 0) + 1);
+      if (repost.user_id === viewerId) repostedByMe.add(repost.post_id);
     }
   }
 
@@ -179,8 +205,67 @@ export async function fetchUserPostsPage(
       like_count: likeCounts.get(row.id) ?? 0,
       comment_count: commentCounts.get(row.id) ?? 0,
       liked_by_me: likedByMe.has(row.id),
+      repost_count: repostCounts.get(row.id) ?? 0,
+      reposted_by_me: repostedByMe.has(row.id),
     })),
     hasMore,
+  };
+}
+
+/**
+ * One post with its comments, for the /p/[id] deep link. Aggregates like,
+ * comment and repost counts client-side (RLS lets signed-in users read all of
+ * them). Returns null when the post does not exist or was deleted.
+ */
+export async function fetchPostById(
+  supabase: SupabaseClient,
+  postId: string,
+  viewerId: string,
+): Promise<PostWithComments | null> {
+  const { data, error } = await supabase
+    .from("posts")
+    .select("id, author_id, body, created_at, post_media(id, kind, storage_path, position)")
+    .eq("id", postId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+
+  const row = data as unknown as SinglePostRow;
+  const [profileResult, likesResult, repostsResult, comments] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("username, display_name, avatar_url")
+      .eq("id", row.author_id)
+      .maybeSingle(),
+    supabase.from("likes").select("user_id").eq("post_id", postId),
+    supabase.from("reposts").select("user_id").eq("post_id", postId),
+    fetchComments(supabase, postId),
+  ]);
+  if (profileResult.error) throw profileResult.error;
+  if (likesResult.error) throw likesResult.error;
+  if (repostsResult.error) throw repostsResult.error;
+
+  const author = profileResult.data as CommentAuthorRow | null;
+  const likes = (likesResult.data ?? []) as { user_id: string }[];
+  const reposts = (repostsResult.data ?? []) as { user_id: string }[];
+
+  return {
+    post: {
+      id: row.id,
+      author_id: row.author_id,
+      body: row.body ?? "",
+      media: normalizeMedia(row.post_media),
+      created_at: row.created_at,
+      username: author?.username ?? "",
+      display_name: author?.display_name ?? "",
+      avatar_url: author?.avatar_url ?? null,
+      like_count: likes.length,
+      comment_count: comments.length,
+      liked_by_me: likes.some((like) => like.user_id === viewerId),
+      repost_count: reposts.length,
+      reposted_by_me: reposts.some((repost) => repost.user_id === viewerId),
+    },
+    comments,
   };
 }
 
@@ -192,7 +277,7 @@ export async function fetchComments(
   const { data, error } = await supabase
     .from("comments")
     .select(
-      "id, post_id, author_id, body, created_at, profiles!comments_author_id_fkey(username, display_name, avatar_url)",
+      "id, post_id, parent_id, author_id, body, created_at, profiles!comments_author_id_fkey(username, display_name, avatar_url)",
     )
     .eq("post_id", postId)
     .order("created_at", { ascending: true })
@@ -204,6 +289,7 @@ export async function fetchComments(
     return {
       id: row.id,
       post_id: row.post_id,
+      parent_id: row.parent_id ?? null,
       author_id: row.author_id,
       body: row.body,
       created_at: row.created_at,

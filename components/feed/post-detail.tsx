@@ -19,7 +19,11 @@ import {
   CommentIcon,
   HeartIcon,
   MoreIcon,
+  RepostIcon,
+  ReplyIcon,
   SendIcon,
+  ShareIcon,
+  XIcon,
 } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { COMMENT_BODY_MAX } from "@/lib/feed/constants";
@@ -43,9 +47,20 @@ interface PostDetailProps {
   post: FeedPost | null;
   me: FeedUser;
   likePending: boolean;
+  repostPending: boolean;
   onToggleLike: (postId: string) => void;
+  onToggleRepost: (postId: string) => void;
+  onShare: (post: FeedPost) => void;
   onClose: () => void;
   onAdjustCommentCount: (postId: string, delta: number) => void;
+  /** Comments loaded on the server for the /p/[id] deep link (skips the fetch). */
+  initialComments?: FeedComment[];
+  /** Called after the slide-out finishes when `post` becomes null. */
+  onClosed?: () => void;
+  /** True while a parent-owned share sheet is open (Escape belongs to it). */
+  shareOpen?: boolean;
+  /** Render in place instead of portaling to body (for the /p/[id] route). */
+  inline?: boolean;
 }
 
 function CommentsSkeleton() {
@@ -72,28 +87,43 @@ function CommentsSkeleton() {
 
 /**
  * Full-screen pushed post screen with the post on top, its comments listed
- * oldest-first and a 500-character comment composer fixed to the bottom.
- * Slides in from the right (transform only, <= 220ms; instant under reduced
- * motion). Comment add/delete are optimistic with rollback and inline errors.
+ * oldest-first with one-level reply threads and a 500-character composer fixed
+ * to the bottom. Slides in from the right (transform only, <= 220ms; instant
+ * under reduced motion). Like, repost, comment and reply actions are
+ * optimistic with rollback and inline errors.
  */
 export function PostDetail({
   post,
   me,
   likePending,
+  repostPending,
   onToggleLike,
+  onToggleRepost,
+  onShare,
   onClose,
   onAdjustCommentCount,
+  initialComments,
+  onClosed,
+  shareOpen = false,
+  inline = false,
 }: PostDetailProps) {
   const [shown, setShown] = useState<FeedPost | null>(post);
-  const [rendered, setRendered] = useState(false);
+  const [rendered, setRendered] = useState(Boolean(post));
   const [closing, setClosing] = useState(false);
 
-  const [comments, setComments] = useState<FeedComment[]>([]);
+  const initialCommentsPostIdRef = useRef<string | null>(
+    post && initialComments !== undefined ? post.id : null,
+  );
+
+  const [comments, setComments] = useState<FeedComment[]>(() =>
+    post && initialComments !== undefined ? initialComments : [],
+  );
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsFailed, setCommentsFailed] = useState(false);
   const [retryingComments, setRetryingComments] = useState(false);
 
   const [body, setBody] = useState("");
+  const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<MessageKey | null>(null);
   const [deletingComment, setDeletingComment] = useState<FeedComment | null>(null);
@@ -102,17 +132,22 @@ export function PostDetail({
 
   const panelRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const bodyInputRef = useRef<HTMLTextAreaElement>(null);
   const focusedRef = useRef(false);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const deletingRef = useRef<FeedComment | null>(null);
+  const shareOpenRef = useRef(shareOpen);
   const onCloseRef = useRef(onClose);
+  const onClosedRef = useRef(onClosed);
   const onAdjustCommentCountRef = useRef(onAdjustCommentCount);
   const commentsBaseRef = useRef(0);
   const titleId = useId();
 
   onCloseRef.current = onClose;
+  onClosedRef.current = onClosed;
   onAdjustCommentCountRef.current = onAdjustCommentCount;
   deletingRef.current = deletingComment;
+  shareOpenRef.current = shareOpen;
 
   // Open: reset and load comments; keep the post visible through the exit.
   useEffect(() => {
@@ -122,16 +157,24 @@ export function PostDetail({
     setRendered(true);
     setClosing(false);
     setBody("");
+    setReplyTo(null);
     setPostError(null);
     setPosting(false);
     setDeletingComment(null);
-    setComments([]);
     setCommentsFailed(false);
-    setCommentsLoading(true);
     setNow(Date.now());
+    commentsBaseRef.current = post.comment_count;
+
+    // Deep-link route: the server already loaded this post's comments.
+    if (initialCommentsPostIdRef.current === post.id) {
+      setCommentsLoading(false);
+      return;
+    }
+
+    setComments([]);
+    setCommentsLoading(true);
 
     let cancelled = false;
-    commentsBaseRef.current = post.comment_count;
     fetchComments(createClient(), post.id)
       .then((rows) => {
         if (cancelled) return;
@@ -163,21 +206,22 @@ export function PostDetail({
   useEffect(() => {
     if (post || !rendered) return;
 
-    if (prefersReducedMotion()) {
+    const finish = () => {
       setRendered(false);
       setClosing(false);
       setComments([]);
       setDeletingComment(null);
+      setReplyTo(null);
+      onClosedRef.current?.();
+    };
+
+    if (prefersReducedMotion()) {
+      finish();
       return;
     }
 
     setClosing(true);
-    const timer = window.setTimeout(() => {
-      setRendered(false);
-      setClosing(false);
-      setComments([]);
-      setDeletingComment(null);
-    }, EXIT_MS);
+    const timer = window.setTimeout(finish, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [post, rendered]);
 
@@ -218,13 +262,13 @@ export function PostDetail({
     }
   }, [rendered, closing]);
 
-  // Escape goes back (unless the comment delete sheet is on top).
+  // Escape goes back (unless the delete-comment or share sheet is on top).
   useEffect(() => {
     if (!rendered || closing) return;
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (deletingRef.current) return;
+      if (deletingRef.current || shareOpenRef.current) return;
       event.preventDefault();
       onCloseRef.current();
     }
@@ -243,6 +287,15 @@ export function PostDetail({
     window.requestAnimationFrame(() => {
       const node = scrollRef.current;
       if (node) node.scrollTop = node.scrollHeight;
+    });
+  }
+
+  function scrollCommentIntoView(commentId: string) {
+    window.requestAnimationFrame(() => {
+      const node = scrollRef.current?.querySelector<HTMLElement>(
+        `[data-comment-id="${commentId}"]`,
+      );
+      node?.scrollIntoView({ block: "nearest" });
     });
   }
 
@@ -268,6 +321,18 @@ export function PostDetail({
     }
   }
 
+  function startReply(comment: FeedComment) {
+    setReplyTo(comment);
+    setPostError(null);
+    window.requestAnimationFrame(() => bodyInputRef.current?.focus());
+  }
+
+  function cancelReply() {
+    setReplyTo(null);
+    setPostError(null);
+    bodyInputRef.current?.focus();
+  }
+
   async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (posting || !current) return;
@@ -280,10 +345,14 @@ export function PostDetail({
     }
 
     const targetId = current.id;
+    const targetParent = replyTo;
+    const isReply = Boolean(targetParent);
+    const parentId = targetParent?.id ?? null;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const optimistic: FeedComment = {
       id: tempId,
       post_id: targetId,
+      parent_id: parentId,
       author_id: me.id,
       body: trimmed,
       created_at: new Date().toISOString(),
@@ -297,14 +366,20 @@ export function PostDetail({
     setBody("");
     setComments((prev) => [...prev, optimistic]);
     onAdjustCommentCount(targetId, 1);
-    scrollCommentsToBottom();
+    if (parentId) scrollCommentIntoView(tempId);
+    else scrollCommentsToBottom();
 
     try {
       const supabase = createClient();
       const { data, error } = await supabase
         .from("comments")
-        .insert({ post_id: targetId, author_id: me.id, body: trimmed })
-        .select("id, post_id, author_id, body, created_at")
+        .insert({
+          post_id: targetId,
+          parent_id: parentId,
+          author_id: me.id,
+          body: trimmed,
+        })
+        .select("id, post_id, parent_id, author_id, body, created_at")
         .single();
       if (error || !data) throw error ?? new Error("Comment was not created");
 
@@ -314,16 +389,20 @@ export function PostDetail({
             ? {
                 ...comment,
                 id: data.id as string,
+                parent_id: (data.parent_id as string | null) ?? null,
                 body: (data.body as string | null) ?? trimmed,
                 created_at: data.created_at as string,
               }
             : comment,
         ),
       );
+      if (targetParent) {
+        setReplyTo((cur) => (cur?.id === targetParent.id ? null : cur));
+      }
     } catch {
       setComments((prev) => prev.filter((comment) => comment.id !== tempId));
       onAdjustCommentCount(targetId, -1);
-      setPostError("comments.postError");
+      setPostError(isReply ? "comments.replyError" : "comments.postError");
       setBody((value) => (value.length === 0 ? trimmed : value));
     } finally {
       setPosting(false);
@@ -331,9 +410,17 @@ export function PostDetail({
   }
 
   async function deleteComment(comment: FeedComment): Promise<boolean> {
-    const index = comments.findIndex((item) => item.id === comment.id);
-    setComments((prev) => prev.filter((item) => item.id !== comment.id));
-    onAdjustCommentCount(comment.post_id, -1);
+    const previous = comments;
+    const previousReplyTo = replyTo;
+    const removedIds = new Set<string>([comment.id]);
+    for (const item of comments) {
+      if (item.parent_id === comment.id) removedIds.add(item.id);
+    }
+    const removedCount = removedIds.size;
+
+    setComments((prev) => prev.filter((item) => !removedIds.has(item.id)));
+    onAdjustCommentCount(comment.post_id, -removedCount);
+    setReplyTo((cur) => (cur && removedIds.has(cur.id) ? null : cur));
 
     try {
       const supabase = createClient();
@@ -348,13 +435,11 @@ export function PostDetail({
       if (!data || data.length === 0) throw new Error("Comment was not deleted");
       return true;
     } catch {
-      setComments((prev) => {
-        if (prev.some((item) => item.id === comment.id)) return prev;
-        const next = [...prev];
-        next.splice(Math.max(0, Math.min(index, next.length)), 0, comment);
-        return next;
-      });
-      onAdjustCommentCount(comment.post_id, 1);
+      setComments(previous);
+      onAdjustCommentCount(comment.post_id, removedCount);
+      if (previousReplyTo && removedIds.has(previousReplyTo.id)) {
+        setReplyTo((cur) => cur ?? previousReplyTo);
+      }
       return false;
     }
   }
@@ -364,7 +449,102 @@ export function PostDetail({
   const state = closing ? "closing" : "open";
   const displayName = current.display_name || current.username;
 
-  return createPortal(
+  const commentIds = new Set(comments.map((comment) => comment.id));
+  const repliesByParent = new Map<string, FeedComment[]>();
+  for (const comment of comments) {
+    if (comment.parent_id && commentIds.has(comment.parent_id)) {
+      const list = repliesByParent.get(comment.parent_id) ?? [];
+      list.push(comment);
+      repliesByParent.set(comment.parent_id, list);
+    }
+  }
+  const topLevelComments = comments.filter(
+    (comment) => !comment.parent_id || !commentIds.has(comment.parent_id),
+  );
+  const deletingReplyCount = deletingComment
+    ? (repliesByParent.get(deletingComment.id)?.length ?? 0)
+    : 0;
+
+  const replyUsername = replyTo ? replyTo.username || replyTo.display_name : "";
+  const composerPlaceholder = replyTo
+    ? t("comments.replyPlaceholder", { username: replyUsername })
+    : t("comments.placeholder");
+
+  function renderComment(comment: FeedComment, isReply: boolean) {
+    const commentName = comment.display_name || comment.username;
+    const isTemp = comment.id.startsWith("temp-");
+    const canDelete = comment.author_id === me.id && !isTemp;
+    return (
+      <div
+        key={comment.id}
+        data-comment-id={comment.id}
+        className={cn("flex gap-2.5", isReply ? "py-2 pr-4 pl-3" : "px-4 py-2.5")}
+      >
+        <Avatar
+          username={comment.username}
+          displayName={commentName}
+          avatarUrl={comment.avatar_url}
+          size={isReply ? 24 : 32}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-1">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+              <span className="truncate text-[13px] leading-tight font-semibold text-foreground">
+                {commentName}
+              </span>
+              {comment.username ? (
+                <span className="truncate text-[12px] leading-tight text-muted">
+                  {t("post.handle", { username: comment.username })}
+                </span>
+              ) : null}
+              <span aria-hidden="true" className="text-[12px] leading-tight text-muted">
+                ·
+              </span>
+              <time
+                dateTime={comment.created_at}
+                suppressHydrationWarning
+                className="shrink-0 text-[12px] leading-tight text-muted"
+              >
+                {formatPostTime(comment.created_at, now)}
+              </time>
+            </div>
+            {canDelete ? (
+              <button
+                type="button"
+                onClick={() => setDeletingComment(comment)}
+                aria-label={t("comments.moreOptions")}
+                className="press -my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface"
+              >
+                <MoreIcon className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
+          <p
+            className={cn(
+              "mt-0.5 leading-snug break-words whitespace-pre-wrap text-foreground",
+              isReply ? "text-[14px]" : "text-[15px]",
+            )}
+          >
+            {comment.body}
+          </p>
+          {!isReply && !isTemp ? (
+            <button
+              type="button"
+              onClick={() => startReply(comment)}
+              disabled={posting}
+              aria-label={t("comments.replyAria", { name: commentName })}
+              className="press -ml-2 mt-0.5 inline-flex h-11 items-center gap-1.5 rounded-full px-2 text-[13px] font-medium text-muted hover:text-foreground disabled:cursor-default disabled:opacity-50"
+            >
+              <ReplyIcon className="h-4 w-4" />
+              {t("comments.reply")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const content = (
     <section
       ref={panelRef}
       role="dialog"
@@ -428,7 +608,7 @@ export function PostDetail({
 
               <PostMedia key={current.id} media={current.media} authorName={displayName} />
 
-              <div className="-ml-2 mt-1.5 flex items-center">
+              <div className="-ml-2 mt-1.5 flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -440,7 +620,7 @@ export function PostDetail({
                   aria-busy={likePending || undefined}
                   aria-label={t(current.liked_by_me ? "post.unlike" : "post.like")}
                   className={cn(
-                    "press inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium tabular-nums disabled:cursor-default",
+                    "press inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums disabled:cursor-default",
                     current.liked_by_me
                       ? "text-danger"
                       : "text-muted hover:text-foreground",
@@ -452,6 +632,33 @@ export function PostDetail({
                     onAnimationEnd={() => setPopping(false)}
                   />
                   <span>{current.like_count}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleRepost(current.id)}
+                  disabled={repostPending}
+                  aria-pressed={current.reposted_by_me}
+                  aria-busy={repostPending || undefined}
+                  aria-label={t(current.reposted_by_me ? "post.unrepost" : "post.repost")}
+                  className={cn(
+                    "press inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums disabled:cursor-default",
+                    current.reposted_by_me
+                      ? "text-success"
+                      : "text-muted hover:text-foreground",
+                  )}
+                >
+                  <RepostIcon className="h-[22px] w-[22px]" />
+                  <span>{current.repost_count}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onShare(current)}
+                  aria-label={t("post.share")}
+                  className="press inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground"
+                >
+                  <ShareIcon className="h-[21px] w-[21px]" />
                 </button>
               </div>
             </div>
@@ -498,58 +705,16 @@ export function PostDetail({
           </div>
         ) : (
           <div className="pb-2">
-            {comments.map((comment) => {
-              const commentName = comment.display_name || comment.username;
-              const canDelete =
-                comment.author_id === me.id && !comment.id.startsWith("temp-");
+            {topLevelComments.map((comment) => {
+              const replies = repliesByParent.get(comment.id) ?? [];
               return (
-                <div key={comment.id} className="flex gap-2.5 px-4 py-2.5">
-                  <Avatar
-                    username={comment.username}
-                    displayName={commentName}
-                    avatarUrl={comment.avatar_url}
-                    size={32}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-1">
-                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                        <span className="truncate text-[13px] leading-tight font-semibold text-foreground">
-                          {commentName}
-                        </span>
-                        {comment.username ? (
-                          <span className="truncate text-[12px] leading-tight text-muted">
-                            {t("post.handle", { username: comment.username })}
-                          </span>
-                        ) : null}
-                        <span
-                          aria-hidden="true"
-                          className="text-[12px] leading-tight text-muted"
-                        >
-                          ·
-                        </span>
-                        <time
-                          dateTime={comment.created_at}
-                          suppressHydrationWarning
-                          className="shrink-0 text-[12px] leading-tight text-muted"
-                        >
-                          {formatPostTime(comment.created_at, now)}
-                        </time>
-                      </div>
-                      {canDelete ? (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingComment(comment)}
-                          aria-label={t("comments.moreOptions")}
-                          className="press -my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface"
-                        >
-                          <MoreIcon className="h-4 w-4" />
-                        </button>
-                      ) : null}
+                <div key={comment.id}>
+                  {renderComment(comment, false)}
+                  {replies.length > 0 ? (
+                    <div className="ml-[48px] border-l-2 border-border/60">
+                      {replies.map((reply) => renderComment(reply, true))}
                     </div>
-                    <p className="mt-0.5 text-[15px] leading-snug break-words whitespace-pre-wrap text-foreground">
-                      {comment.body}
-                    </p>
-                  </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -557,7 +722,7 @@ export function PostDetail({
         )}
       </div>
 
-      {/* Comment composer */}
+      {/* Comment / reply composer */}
       <form
         onSubmit={submitComment}
         noValidate
@@ -568,18 +733,34 @@ export function PostDetail({
             {t(postError)}
           </FormMessage>
         ) : null}
+        {replyTo ? (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-surface pr-1 pl-3">
+            <span className="min-w-0 truncate text-[13px] font-medium text-muted">
+              {t("comments.replyingTo", { username: replyUsername })}
+            </span>
+            <button
+              type="button"
+              onClick={cancelReply}
+              aria-label={t("comments.cancelReply")}
+              className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-background hover:text-foreground"
+            >
+              <XIcon className="h-4 w-4" />
+            </button>
+          </div>
+        ) : null}
         <div className="flex items-end gap-2">
           <label htmlFor="comment-body" className="sr-only">
-            {t("comments.placeholder")}
+            {composerPlaceholder}
           </label>
           <textarea
+            ref={bodyInputRef}
             id="comment-body"
             value={body}
             onChange={(event) => {
               setBody(event.target.value);
               if (postError) setPostError(null);
             }}
-            placeholder={t("comments.placeholder")}
+            placeholder={composerPlaceholder}
             maxLength={COMMENT_BODY_MAX}
             rows={1}
             disabled={posting}
@@ -588,7 +769,7 @@ export function PostDetail({
           <button
             type="submit"
             disabled={posting || body.trim().length === 0}
-            aria-label={t("comments.send")}
+            aria-label={replyTo ? t("comments.sendReply") : t("comments.send")}
             aria-busy={posting || undefined}
             className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -616,10 +797,13 @@ export function PostDetail({
 
       <DeleteCommentSheet
         comment={deletingComment}
+        replyCount={deletingReplyCount}
         onClose={() => setDeletingComment(null)}
         onDelete={deleteComment}
       />
-    </section>,
-    document.body,
+    </section>
   );
+
+  if (inline) return content;
+  return createPortal(content, document.body);
 }
