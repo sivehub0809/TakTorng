@@ -8,7 +8,14 @@ import { SUPABASE_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
 const GUEST_ONLY_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 
 /** Pages that require a signed-in session. */
-const PROTECTED_ROUTES = new Set(["/", "/search", "/people", "/profile", "/reset-password"]);
+const PROTECTED_ROUTES = new Set([
+  "/",
+  "/search",
+  "/notifications",
+  "/people",
+  "/profile",
+  "/reset-password",
+]);
 
 /** Prefix-protected routes (public profiles live under /u/<username>, posts under /p/<id>). */
 const PROTECTED_PREFIXES = ["/u/", "/p/"];

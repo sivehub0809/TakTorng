@@ -111,6 +111,15 @@ export function UserIcon(props: IconProps) {
   );
 }
 
+export function BellIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M6.2 10a5.8 5.8 0 0 1 11.6 0c0 4 1.4 5.4 2 6H4.2c.6-.6 2-2 2-6Z" />
+      <path d="M9.7 19a2.5 2.5 0 0 0 4.6 0" />
+    </svg>
+  );
+}
+
 export function HeartIcon(props: IconProps) {
   return (
     <svg {...baseProps} {...props}>
