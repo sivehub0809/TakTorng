@@ -12,13 +12,14 @@ const PROTECTED_ROUTES = new Set([
   "/",
   "/search",
   "/notifications",
+  "/chats",
   "/people",
   "/profile",
   "/reset-password",
 ]);
 
 /** Prefix-protected routes (public profiles live under /u/<username>, posts under /p/<id>). */
-const PROTECTED_PREFIXES = ["/u/", "/p/"];
+const PROTECTED_PREFIXES = ["/u/", "/p/", "/chats/"];
 
 function isProtectedPath(pathname: string): boolean {
   return (

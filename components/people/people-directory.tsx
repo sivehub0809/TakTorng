@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
+import { ChatEntryButton } from "@/components/chat/chat-entry-button";
 import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, UsersIcon } from "@/components/ui/icons";
@@ -177,21 +178,24 @@ export function PeopleDirectory({
                   ) : null}
                 </Link>
                 {profile.id === meId ? null : (
-                  <FollowButton
-                    meId={meId}
-                    targetId={profile.id}
-                    displayName={name}
-                    initialFollowing={followingIds.has(profile.id)}
-                    size="sm"
-                    onChange={(following) => {
-                      setFollowingIds((prev) => {
-                        const next = new Set(prev);
-                        if (following) next.add(profile.id);
-                        else next.delete(profile.id);
-                        return next;
-                      });
-                    }}
-                  />
+                  <>
+                    <ChatEntryButton targetId={profile.id} targetName={name} />
+                    <FollowButton
+                      meId={meId}
+                      targetId={profile.id}
+                      displayName={name}
+                      initialFollowing={followingIds.has(profile.id)}
+                      size="sm"
+                      onChange={(following) => {
+                        setFollowingIds((prev) => {
+                          const next = new Set(prev);
+                          if (following) next.add(profile.id);
+                          else next.delete(profile.id);
+                          return next;
+                        });
+                      }}
+                    />
+                  </>
                 )}
               </div>
             );

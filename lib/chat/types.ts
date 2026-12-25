@@ -1,0 +1,163 @@
+/** Shapes returned by the direct-chat data layer and used by the chat UI. */
+
+export type ChatMessageKind = "text" | "image" | "video" | "audio";
+
+/** One row in the Chats tab: the other member, last-message summary and my unread count. */
+export interface ConversationSummary {
+  conversation_id: string;
+  other_user_id: string;
+  other_username: string;
+  other_display_name: string;
+  other_avatar_url: string | null;
+  last_message_at: string;
+  last_message_seq: number;
+  last_message_preview: string | null;
+  last_message_sender_id: string | null;
+  last_message_kind: ChatMessageKind;
+  unread_count: number;
+}
+
+export interface ConversationsPage {
+  conversations: ConversationSummary[];
+  hasMore: boolean;
+}
+
+/** Keyset cursor for older chat-list rows. */
+export interface ConversationCursor {
+  last_message_at: string;
+  id: string;
+}
+
+/** One reaction returned with a message. */
+export interface ChatReaction {
+  user_id: string;
+  emoji: string;
+}
+
+/** A persisted message returned by get_messages / get_chat_message RPCS. */
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  seq: number;
+  kind: ChatMessageKind;
+  body: string;
+  client_id: string;
+  media_path: string | null;
+  media_mime: string | null;
+  media_duration_ms: number | null;
+  media_width: number | null;
+  media_height: number | null;
+  reply_to_id: string | null;
+  reply_body: string | null;
+  reply_kind: ChatMessageKind | null;
+  reply_sender_id: string | null;
+  reply_sender_name: string | null;
+  reply_deleted: boolean;
+  edited_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  reactions: ChatReaction[];
+}
+
+export interface MessagesPage {
+  /** Newest first, as returned by the RPC. */
+  messages: ChatMessage[];
+  hasMore: boolean;
+}
+
+/** Header data for a thread (the other member + their read cursor). */
+export interface ConversationHeader {
+  conversation_id: string;
+  other_user_id: string;
+  other_username: string;
+  other_display_name: string;
+  other_avatar_url: string | null;
+  other_last_read_seq: number;
+}
+
+/**
+ * Client-side message row. Persisted messages carry a server `seq` and `id`;
+ * optimistic rows have `seq: null` until the insert is acknowledged and keep
+ * their local file/preview URL so retries and bubbles never flash.
+ */
+export interface LocalMessage {
+  /** Stable React key: `c:<client_id>` for mine, `s:<id>` for the other side. */
+  key: string;
+  id: string | null;
+  conversation_id: string;
+  sender_id: string;
+  seq: number | null;
+  kind: ChatMessageKind;
+  body: string;
+  client_id: string;
+  media_path: string | null;
+  media_mime: string | null;
+  media_duration_ms: number | null;
+  media_width: number | null;
+  media_height: number | null;
+  reply_to_id: string | null;
+  reply_body: string | null;
+  reply_kind: ChatMessageKind | null;
+  reply_sender_id: string | null;
+  reply_sender_name: string | null;
+  reply_deleted: boolean;
+  edited_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  reactions: ChatReaction[];
+  status: "pending" | "sent" | "failed";
+  /** Insertion order for pending/failed rows that have no server seq yet. */
+  local_order: number;
+  /** Object URL for an optimistic/persisted-in-session media bubble. */
+  local_media_url?: string | null;
+  /** The picked file kept on failed media rows so retry can re-upload it. */
+  local_media_file?: File | null;
+}
+
+/** Realtime broadcast payloads sent by database triggers. */
+export interface ChatUserTopicRead {
+  conversation_id: string;
+  user_id: string;
+  last_read_seq: number | string;
+  last_read_at: string | null;
+  for_user_id: string;
+}
+
+export interface ChatConversationTopicRead {
+  conversation_id: string;
+  user_id: string;
+  last_read_seq: number | string;
+  last_read_at: string | null;
+}
+
+export interface ChatReactionEvent {
+  conversation_id: string;
+  message_id: string;
+  message_seq: number | null;
+  user_id: string;
+  emoji: string;
+  removed: boolean;
+}
+
+/** Sender summary shown in the in-app chat alert / browser notification. */
+export interface ChatAlertSender {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+/** Event delivered to Chats tab / alert / thread subscribers from the chat provider. */
+export interface ChatRealtimeEvent {
+  kind: "message" | "read" | "update";
+  conversation_id?: string;
+  sender_id?: string;
+  user_id?: string;
+  message_id?: string;
+  seq?: number;
+  /** Present on new-message events (parsed from the database broadcast). */
+  message?: ChatMessage;
+  preview?: string;
+  sender?: ChatAlertSender;
+}

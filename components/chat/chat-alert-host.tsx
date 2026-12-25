@@ -1,0 +1,146 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Avatar } from "@/components/app/avatar";
+import { useChats } from "@/components/chat/chats-provider";
+import { XIcon } from "@/components/ui/icons";
+import { showChatBrowserNotification } from "@/lib/chat/alerts";
+import { messagePreviewText } from "@/lib/chat/messages";
+import { t } from "@/lib/i18n";
+
+interface ChatAlertState {
+  key: string;
+  conversationId: string;
+  name: string;
+  username: string;
+  avatarUrl: string | null;
+  preview: string;
+}
+
+const ALERT_DURATION_MS = 6000;
+
+/**
+ * App-wide incoming-message alert host. Subscribes to the signed-in user's
+ * private chat topic; when someone else's message arrives outside the open,
+ * visible thread it shows an in-app tappable alert (6s) and, when the browser
+ * has granted notification permission, a browser notification that opens the
+ * thread on click. Own messages from another tab never alert.
+ */
+export function ChatAlertHost({ userId }: { userId: string | null }) {
+  const router = useRouter();
+  const { subscribe, activeConversationId } = useChats();
+  const [alert, setAlert] = useState<ChatAlertState | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const activeRef = useRef<string | null>(activeConversationId);
+  activeRef.current = activeConversationId;
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  const dismiss = useCallback(() => {
+    clearTimer();
+    setAlert(null);
+  }, [clearTimer]);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    return subscribe((event) => {
+      if (event.kind !== "message" || !event.message) return;
+      const message = event.message;
+      if (message.sender_id === userId) return;
+
+      const conversationId = message.conversation_id;
+      const visible = document.visibilityState === "visible";
+      const viewingThread = visible && activeRef.current === conversationId;
+      if (viewingThread) return;
+
+      const sender = event.sender;
+      const name = sender ? sender.display_name || sender.username || t("app.name") : t("app.name");
+      const preview = messagePreviewText(message.kind, message.body);
+      const url = `/chats/${conversationId}`;
+
+      if (visible) {
+        setAlert({
+          key: `${message.id}:${Date.now()}`,
+          conversationId,
+          name,
+          username: sender?.username ?? "",
+          avatarUrl: sender?.avatar_url ?? null,
+          preview,
+        });
+        clearTimer();
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          setAlert(null);
+        }, ALERT_DURATION_MS);
+      } else {
+        // A banner in a hidden tab cannot be seen; the browser notification (if
+        // permitted) is the alert. Clear any stale banner so it never appears late.
+        setAlert(null);
+        clearTimer();
+      }
+
+      void showChatBrowserNotification({
+        conversationId,
+        messageId: message.id,
+        title: name,
+        body: preview,
+        url,
+      });
+    });
+  }, [clearTimer, subscribe, userId]);
+
+  if (!alert) return null;
+
+  return (
+    <div
+      data-chat-alert="true"
+      role="alert"
+      className="pointer-events-none fixed top-[calc(0.5rem+env(safe-area-inset-top))] left-1/2 z-[70] w-full max-w-md -translate-x-1/2 px-3"
+    >
+      <div className="pill-in pointer-events-auto flex items-center gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => {
+            dismiss();
+            router.push(`/chats/${alert.conversationId}`);
+          }}
+          aria-label={t("chat.alertOpen", { name: alert.name })}
+          className="press flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-1.5 py-1 text-left hover:bg-surface"
+        >
+          <Avatar
+            username={alert.username}
+            displayName={alert.name}
+            avatarUrl={alert.avatarUrl}
+            size={40}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm leading-tight font-semibold text-foreground">
+              {alert.name}
+            </span>
+            <span className="mt-0.5 block truncate text-[13px] leading-tight text-muted">
+              {alert.preview}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label={t("chat.alertDismiss")}
+          className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground"
+        >
+          <XIcon className="h-5 w-5" />
+        </button>
+      </div>
+    </div>
+  );
+}

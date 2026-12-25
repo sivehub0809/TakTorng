@@ -12,6 +12,7 @@ import {
 
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
+import { ChatEntryButton } from "@/components/chat/chat-entry-button";
 import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
@@ -151,6 +152,9 @@ function SearchPersonRow({
           ) : null}
         </div>
       </Link>
+      {user.id === meId ? null : (
+        <ChatEntryButton targetId={user.id} targetName={name} />
+      )}
       <FollowButton
         meId={meId}
         targetId={user.id}

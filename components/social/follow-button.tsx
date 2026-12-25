@@ -88,7 +88,7 @@ export function FollowButton({
         aria-busy={pending || undefined}
         aria-label={ariaLabel}
         className={cn(
-          "press inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold select-none disabled:cursor-default disabled:opacity-70",
+          "press inline-flex min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold select-none disabled:cursor-default disabled:opacity-70",
           size === "lg" ? "h-12 w-full px-6 text-base" : "h-11 px-4 text-sm",
           following
             ? "border border-border bg-background text-foreground hover:bg-surface"
@@ -104,7 +104,7 @@ export function FollowButton({
         ) : following ? (
           <CheckIcon className="h-4 w-4 shrink-0" />
         ) : null}
-        <span>{label}</span>
+        <span className="truncate">{label}</span>
       </button>
       {error ? (
         <Toast key={error.id} message={error.message} onDismiss={dismissError} />

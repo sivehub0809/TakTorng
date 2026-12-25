@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { LogoutButton } from "@/components/auth/logout-button";
+import { ChatEntryButton } from "@/components/chat/chat-entry-button";
 import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
 import { ProfilePosts } from "@/components/profile/profile-posts";
 import { FollowButton } from "@/components/social/follow-button";
@@ -118,24 +119,33 @@ export function ProfileScreen({
             <LogoutButton />
           </div>
         ) : !isSelf ? (
-          <div className="mt-4 w-full max-w-xs">
-            <FollowButton
-              meId={viewer.id}
-              targetId={profile.id}
-              displayName={name}
-              initialFollowing={stats.isFollowing}
-              size="lg"
-              onChange={(following) => {
-                setStats((prev) => ({
-                  ...prev,
-                  isFollowing: following,
-                  followerCount: Math.max(
-                    0,
-                    prev.followerCount + (following ? 1 : -1),
-                  ),
-                }));
-              }}
-            />
+          <div className="mt-4 flex w-full max-w-xs items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <FollowButton
+                meId={viewer.id}
+                targetId={profile.id}
+                displayName={name}
+                initialFollowing={stats.isFollowing}
+                size="lg"
+                onChange={(following) => {
+                  setStats((prev) => ({
+                    ...prev,
+                    isFollowing: following,
+                    followerCount: Math.max(
+                      0,
+                      prev.followerCount + (following ? 1 : -1),
+                    ),
+                  }));
+                }}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <ChatEntryButton
+                targetId={profile.id}
+                targetName={name}
+                variant="pill"
+              />
+            </div>
           </div>
         ) : null}
       </section>

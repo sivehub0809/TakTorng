@@ -276,3 +276,52 @@ export function ReplyIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ChatIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M20.2 11.6a8 8 0 0 1-11.8 7L4 20l1.5-4.1a8 8 0 1 1 14.7-4.3Z" />
+      <circle cx="8.8" cy="11.6" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="11.6" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15.2" cy="11.6" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <circle cx="12" cy="12" r="8.4" />
+      <path d="M12 7.4V12l3 1.8" />
+    </svg>
+  );
+}
+
+export function CheckCheckIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M2.6 12.7l3.9 3.9L12.8 10" />
+      <path d="M9.6 16.6l1 1L21.4 6.8" />
+    </svg>
+  );
+}
+
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 5v14" />
+      <path d="M6 13l6 6 6-6" />
+    </svg>
+  );
+}
+
+export function MicIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 18v3" />
+      <path d="M8.5 21h7" />
+    </svg>
+  );
+}
