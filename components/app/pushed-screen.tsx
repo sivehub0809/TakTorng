@@ -71,8 +71,11 @@ export function PushedScreen({
         "screen-slide flex flex-col bg-background",
         // A fixed-height pushed screen must not be a flex-grow item: flex-basis
         // 0 would override h-dvh in a min-h-dvh parent, letting the document
-        // grow and breaking the internal scroll region.
-        fullHeight ? "h-dvh shrink-0 overflow-hidden" : "min-h-dvh flex-1",
+        // grow and breaking the internal scroll region. `overflow-clip` (not
+        // hidden) keeps this shell from becoming a scroll container when a
+        // focused composer/attachment changes height: focus and Playwright's
+        // scrollIntoView must never shift the header and composer offscreen.
+        fullHeight ? "h-dvh shrink-0 overflow-clip" : "min-h-dvh flex-1",
       )}
     >
       {header ? (
