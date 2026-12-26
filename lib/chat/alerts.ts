@@ -34,9 +34,36 @@ export function registerChatServiceWorker(): Promise<ServiceWorkerRegistration |
   if (!serviceWorkerPromise) {
     serviceWorkerPromise = navigator.serviceWorker
       .register(SERVICE_WORKER_PATH, { scope: "/" })
-      .catch(() => null);
+      .catch(() => {
+        // Allow a later alert to retry a transient registration failure.
+        serviceWorkerPromise = null;
+        return null;
+      });
   }
   return serviceWorkerPromise;
+}
+
+/**
+ * Resolve a registration that already has an active worker. A freshly
+ * registered worker is still installing/activating for a moment, and
+ * showNotification() rejects with "No active registration available" until it
+ * activates (on Android Chrome the page-level Notification constructor is not
+ * available as a fallback, so the first alert would otherwise be lost).
+ */
+async function getActiveChatRegistration(): Promise<ServiceWorkerRegistration | null> {
+  const registration = await registerChatServiceWorker();
+  if (!registration) return null;
+  if (registration.active) return registration;
+  try {
+    const active = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2000)),
+    ]);
+    if (active) return active;
+    return registration.active ? registration : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -83,8 +110,7 @@ export async function showChatBrowserNotification(input: ChatNotificationInput):
   };
 
   try {
-    const registration =
-      (await navigator.serviceWorker?.getRegistration?.()) ?? (await registerChatServiceWorker());
+    const registration = await getActiveChatRegistration();
     if (registration) {
       await registration.showNotification(input.title, options);
       return;
