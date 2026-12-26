@@ -15,6 +15,9 @@ import { createClient } from "@/lib/supabase/server";
  * alert host stay in sync. Server seeds both counts for a correct first paint.
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
+  // Snapshot before awaiting: alerts catch up on messages that arrive after
+  // this render but before the Realtime subscription is live.
+  const renderedAt = new Date().toISOString();
   let userId: string | null = null;
   let initialUnreadCount = 0;
   let initialChatUnreadCount = 0;
@@ -47,7 +50,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <NotificationsProvider userId={userId} initialUnreadCount={initialUnreadCount}>
       <ChatsProvider userId={userId} initialUnreadCount={initialChatUnreadCount}>
         {children}
-        <ChatAlertHost userId={userId} />
+        <ChatAlertHost userId={userId} initialSinceIso={renderedAt} />
       </ChatsProvider>
     </NotificationsProvider>
   );

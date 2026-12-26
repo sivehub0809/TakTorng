@@ -92,6 +92,7 @@ import type { ChatMessage, ChatMessageKind, LocalMessage } from "@/lib/chat/type
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -114,6 +115,8 @@ interface ChatThreadScreenProps {
   initialHasMore: boolean;
   /** True when the initial message page failed; the thread shows Retry. */
   initialFailed: boolean;
+  /** Server render timestamp so day labels agree through hydration. */
+  initialNow: number;
 }
 
 interface PendingMedia {
@@ -284,8 +287,13 @@ export function ChatThreadScreen({
   initialMessages,
   initialHasMore,
   initialFailed,
+  initialNow,
 }: ChatThreadScreenProps) {
   const { refreshUnread, setActiveConversationId } = useChats();
+  // The server renders timestamps in UTC; during SSR and the hydration render
+  // the client does the same, then switches to the viewer's local timezone.
+  const hydrated = useHydrated();
+  const displayTimeZone = hydrated ? undefined : "UTC";
 
   const [messages, setMessages] = useState<LocalMessage[]>(() =>
     initialFailed ? [] : initialMessages.map((message) => toLocalMessage(message, meId)),
@@ -300,7 +308,7 @@ export function ChatThreadScreen({
   const [body, setBody] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [showNewPill, setShowNewPill] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => initialNow);
 
   const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
@@ -835,7 +843,6 @@ export function ChatThreadScreen({
     let cancelled = false;
     let conversationChannel: RealtimeChannel | null = null;
     let typingChannel: RealtimeChannel | null = null;
-    let subscribedOnce = false;
     const supabase = createClient();
     const conversationTopic = `conversation:${conversationId}`;
     const typingTopic = `typing:${conversationId}`;
@@ -879,9 +886,9 @@ export function ChatThreadScreen({
         .subscribe((status) => {
           if (cancelled) return;
           if (status === "SUBSCRIBED") {
-            // Re-subscribing after a drop may have missed broadcasts: resync.
-            if (subscribedOnce) void syncNewest();
-            subscribedOnce = true;
+            // Catch up on anything sent between the server render / a previous
+            // socket and this subscription, and after any reconnect or drop.
+            void syncNewest();
           }
         });
 
@@ -1396,7 +1403,7 @@ export function ChatThreadScreen({
     > = [];
     let lastDay = "";
     for (const message of messages) {
-      const day = dayKey(message.created_at);
+      const day = dayKey(message.created_at, displayTimeZone);
       if (day && day !== lastDay) {
         lastDay = day;
         items.push({
@@ -1407,13 +1414,14 @@ export function ChatThreadScreen({
             now,
             t("chat.dayToday"),
             t("chat.dayYesterday"),
+            displayTimeZone,
           ),
         });
       }
       items.push({ type: "message", message });
     }
     return items;
-  }, [messages, now]);
+  }, [messages, now, displayTimeZone]);
 
   function renderMessageStatus(message: LocalMessage) {
     if (message.sender_id !== meId) return null;
@@ -1531,7 +1539,7 @@ export function ChatThreadScreen({
     const mine = message.sender_id === meId;
     const failed = message.status === "failed";
     const deleted = Boolean(message.deleted_at);
-    const time = formatMessageTime(message.created_at);
+    const time = formatMessageTime(message.created_at, displayTimeZone);
     const hasVisualMedia = message.kind !== "text" && !deleted;
     const isMediaBubble = hasVisualMedia;
 

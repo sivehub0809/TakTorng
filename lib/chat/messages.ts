@@ -136,33 +136,71 @@ export function applyReactionDelta(
   return [...filtered, { user_id: payload.user_id, emoji: payload.emoji }];
 }
 
-/** Day key in the viewer's local timezone, used for date separators. */
-export function dayKey(iso: string): string {
+/**
+ * Calendar date of an instant in a specific IANA timezone (or the runtime's
+ * local timezone when omitted). Passing "UTC" lets SSR and the hydration
+ * render agree regardless of where the server or browser is located.
+ */
+function wallDateParts(date: Date, timeZone?: string): { year: number; month: number; day: number } {
+  if (!timeZone) {
+    return { year: date.getFullYear(), month: date.getMonth(), day: date.getDate() };
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(date);
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return { year: pick("year"), month: pick("month") - 1, day: pick("day") };
+}
+
+/** Day key in the viewer's local timezone (or the given timezone), used for date separators. */
+export function dayKey(iso: string, timeZone?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  const parts = wallDateParts(date, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 /** Short day label: "Today", "Yesterday", "Mar 5" or "Mar 5, 2025". */
-export function formatDayLabel(iso: string, nowMs: number, todayLabel: string, yesterdayLabel: string): string {
+export function formatDayLabel(
+  iso: string,
+  nowMs: number,
+  todayLabel: string,
+  yesterdayLabel: string,
+  timeZone?: string,
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const now = new Date(nowMs);
+  const thenParts = wallDateParts(date, timeZone);
+  const nowParts = wallDateParts(now, timeZone);
 
-  const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-  const dayDiff = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+  const startOfDay = (parts: { year: number; month: number; day: number }) =>
+    Date.UTC(parts.year, parts.month, parts.day);
+  const dayDiff = Math.round((startOfDay(nowParts) - startOfDay(thenParts)) / 86_400_000);
   if (dayDiff === 0) return todayLabel;
   if (dayDiff === 1) return yesterdayLabel;
 
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+  const sameYear = thenParts.year === nowParts.year;
+  return date.toLocaleDateString("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
 }
 
-/** Local wall-clock time for a message bubble ("9:41 PM"). */
-export function formatMessageTime(iso: string): string {
+/** Wall-clock time for a message bubble ("9:41 PM") in the viewer's local timezone (or the given one). */
+export function formatMessageTime(iso: string, timeZone?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return date.toLocaleTimeString("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 export function formatDuration(ms: number): string {

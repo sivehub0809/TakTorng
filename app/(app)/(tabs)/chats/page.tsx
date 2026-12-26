@@ -40,6 +40,7 @@ export default async function ChatsPage() {
       initialConversations={initialConversations}
       initialHasMore={initialHasMore}
       initialFailed={initialFailed}
+      initialNow={Date.now()}
     />
   );
 }

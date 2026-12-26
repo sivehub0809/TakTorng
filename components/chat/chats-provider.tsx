@@ -203,7 +203,14 @@ export function ChatsProvider({ userId, initialUnreadCount, children }: ChatsPro
         .on("broadcast", { event: "update" }, (message) => {
           handleEvent("update", message.payload);
         })
-        .subscribe();
+        .subscribe((status) => {
+          if (cancelled || status !== "SUBSCRIBED") return;
+          // Catch up on anything that arrived between the server render, the
+          // mount recount and this subscription (or during a reconnect).
+          void refreshUnread();
+          notify({ kind: "update" });
+          notify({ kind: "ready" });
+        });
     })();
 
     return () => {

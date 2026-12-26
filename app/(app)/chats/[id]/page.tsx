@@ -65,6 +65,7 @@ export default async function ChatThreadPage({
       initialMessages={initialMessages}
       initialHasMore={initialHasMore}
       initialFailed={initialFailed}
+      initialNow={Date.now()}
     />
   );
 }

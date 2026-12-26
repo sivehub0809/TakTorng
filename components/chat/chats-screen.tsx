@@ -23,12 +23,15 @@ import { cn } from "@/lib/cn";
 import { formatPostTime } from "@/lib/feed/time";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface ChatsScreenProps {
   meId: string;
   initialConversations: ConversationSummary[];
   initialHasMore: boolean;
   initialFailed: boolean;
+  /** Server render timestamp so relative times agree through hydration. */
+  initialNow: number;
 }
 
 /** Newest activity first, conversation id descending as the deterministic tiebreak. */
@@ -77,10 +80,12 @@ function ConversationRow({
   item,
   meId,
   now,
+  timeZone,
 }: {
   item: ConversationSummary;
   meId: string;
   now: number;
+  timeZone?: string;
 }) {
   const name = item.other_display_name || item.other_username || t("app.name");
   const unread = item.unread_count > 0;
@@ -134,7 +139,7 @@ function ConversationRow({
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1.5 self-start pt-0.5">
         <span className="text-[11px] leading-none text-muted">
-          {formatPostTime(item.last_message_at, now)}
+          {formatPostTime(item.last_message_at, now, timeZone)}
         </span>
         {unread ? (
           <span
@@ -162,9 +167,14 @@ export function ChatsScreen({
   initialConversations,
   initialHasMore,
   initialFailed,
+  initialNow,
 }: ChatsScreenProps) {
   const router = useRouter();
   const { subscribe } = useChats();
+  // Server and hydration renders format relative times in UTC against the
+  // server timestamp; once React is in control they switch to local time.
+  const hydrated = useHydrated();
+  const displayTimeZone = hydrated ? undefined : "UTC";
 
   const [conversations, setConversations] = useState<ConversationSummary[]>(initialConversations);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -173,7 +183,7 @@ export function ChatsScreen({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => initialNow);
   const [alertPermission, setAlertPermission] = useState<ChatAlertPermission | "loading">(
     "loading",
   );
@@ -430,7 +440,13 @@ export function ChatsScreen({
         <>
           <section aria-label={t("chats.listAria")} className="flex flex-col">
             {conversations.map((item) => (
-              <ConversationRow key={item.conversation_id} item={item} meId={meId} now={now} />
+              <ConversationRow
+                key={item.conversation_id}
+                item={item}
+                meId={meId}
+                now={now}
+                timeZone={displayTimeZone}
+              />
             ))}
           </section>
 

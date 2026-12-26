@@ -150,7 +150,8 @@ export interface ChatAlertSender {
 
 /** Event delivered to Chats tab / alert / thread subscribers from the chat provider. */
 export interface ChatRealtimeEvent {
-  kind: "message" | "read" | "update";
+  /** "ready" fires on every (re)subscribe so listeners can catch up on gap messages. */
+  kind: "message" | "read" | "update" | "ready";
   conversation_id?: string;
   sender_id?: string;
   user_id?: string;

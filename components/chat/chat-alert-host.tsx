@@ -8,7 +8,10 @@ import { useChats } from "@/components/chat/chats-provider";
 import { XIcon } from "@/components/ui/icons";
 import { showChatBrowserNotification } from "@/lib/chat/alerts";
 import { messagePreviewText } from "@/lib/chat/messages";
+import { fetchConversationsPage, fetchMessagesPage } from "@/lib/chat/query";
+import type { ChatRealtimeEvent } from "@/lib/chat/types";
 import { t } from "@/lib/i18n";
+import { createClient } from "@/lib/supabase/client";
 
 interface ChatAlertState {
   key: string;
@@ -21,20 +24,32 @@ interface ChatAlertState {
 
 const ALERT_DURATION_MS = 6000;
 
+interface ChatAlertHostProps {
+  userId: string | null;
+  /** Server render timestamp; messages newer than this missed before subscribe. */
+  initialSinceIso: string;
+}
+
 /**
  * App-wide incoming-message alert host. Subscribes to the signed-in user's
  * private chat topic; when someone else's message arrives outside the open,
  * visible thread it shows an in-app tappable alert (6s) and, when the browser
  * has granted notification permission, a browser notification that opens the
  * thread on click. Own messages from another tab never alert.
+ *
+ * On every (re)subscribe it also fetches messages sent after the server
+ * snapshot so a message that lands while the page is loading or reconnecting
+ * still alerts (each message alerts at most once per page session).
  */
-export function ChatAlertHost({ userId }: { userId: string | null }) {
+export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
   const router = useRouter();
   const { subscribe, activeConversationId } = useChats();
   const [alert, setAlert] = useState<ChatAlertState | null>(null);
   const timerRef = useRef<number | null>(null);
   const activeRef = useRef<string | null>(activeConversationId);
   activeRef.current = activeConversationId;
+  const alertedIdsRef = useRef<Set<string>>(new Set());
+  const catchingUpRef = useRef(false);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -50,13 +65,13 @@ export function ChatAlertHost({ userId }: { userId: string | null }) {
     setAlert(null);
   }, [clearTimer]);
 
-  useEffect(() => {
-    if (!userId) return;
-
-    return subscribe((event) => {
-      if (event.kind !== "message" || !event.message) return;
+  const presentAlert = useCallback(
+    (event: ChatRealtimeEvent) => {
+      if (!userId) return;
       const message = event.message;
-      if (message.sender_id === userId) return;
+      if (!message || message.sender_id === userId) return;
+      if (alertedIdsRef.current.has(message.id)) return;
+      alertedIdsRef.current.add(message.id);
 
       const conversationId = message.conversation_id;
       const visible = document.visibilityState === "visible";
@@ -96,8 +111,69 @@ export function ChatAlertHost({ userId }: { userId: string | null }) {
         body: preview,
         url,
       });
+    },
+    [clearTimer, userId],
+  );
+
+  // Catch up on messages sent after the server snapshot that this page missed
+  // between render and the Realtime subscription (or during a reconnect).
+  // Runs are best effort and serialized; presentAlert dedupes against live
+  // broadcasts by message id.
+  const catchUp = useCallback(async () => {
+    if (!userId || catchingUpRef.current) return;
+    const sinceMs = Date.parse(initialSinceIso);
+    if (Number.isNaN(sinceMs)) return;
+    catchingUpRef.current = true;
+    try {
+      const supabase = createClient();
+      const page = await fetchConversationsPage(supabase, null);
+      for (const conversation of page.conversations) {
+        if (conversation.last_message_sender_id === userId) continue;
+        if (!(Date.parse(conversation.last_message_at) > sinceMs)) continue;
+        const messagesPage = await fetchMessagesPage(supabase, conversation.conversation_id, null);
+        const missed = messagesPage.messages
+          .filter(
+            (message) =>
+              message.sender_id !== userId &&
+              !message.deleted_at &&
+              Date.parse(message.created_at) > sinceMs,
+          )
+          .reverse();
+        for (const message of missed) {
+          presentAlert({
+            kind: "message",
+            conversation_id: message.conversation_id,
+            sender_id: message.sender_id,
+            seq: message.seq,
+            message,
+            sender: {
+              id: conversation.other_user_id,
+              username: conversation.other_username,
+              display_name: conversation.other_display_name,
+              avatar_url: conversation.other_avatar_url,
+            },
+          });
+        }
+      }
+    } catch {
+      // Best effort: live broadcasts still cover new messages.
+    } finally {
+      catchingUpRef.current = false;
+    }
+  }, [initialSinceIso, presentAlert, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    return subscribe((event) => {
+      if (event.kind === "ready") {
+        void catchUp();
+        return;
+      }
+      if (event.kind !== "message") return;
+      presentAlert(event);
     });
-  }, [clearTimer, subscribe, userId]);
+  }, [catchUp, presentAlert, subscribe, userId]);
 
   if (!alert) return null;
 
