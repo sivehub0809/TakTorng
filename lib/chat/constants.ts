@@ -9,6 +9,10 @@ export const CHAT_MESSAGES_PAGE_SIZE = 30;
 /** Maximum message / caption length (characters) enforced by the composer and the DB check. */
 export const CHAT_BODY_MAX = 4000;
 
+/** Group name limits enforced by the SQL constraint and client validation. */
+export const CHAT_GROUP_TITLE_MAX = 80;
+export const CHAT_GROUP_MAX_MEMBERS = 50;
+
 /** Show the live character counter once the draft gets this close to the limit. */
 export const CHAT_COUNTER_THRESHOLD = 200;
 

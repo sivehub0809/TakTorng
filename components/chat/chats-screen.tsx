@@ -87,25 +87,40 @@ function ConversationRow({
   now: number;
   timeZone?: string;
 }) {
-  const name = item.other_display_name || item.other_username || t("app.name");
+  const isGroup = item.kind === "group";
+  const name = isGroup
+    ? item.title || t("chats.untitledGroup")
+    : item.other_display_name || item.other_username || t("app.name");
   const unread = item.unread_count > 0;
   const previewBody = messagePreviewText(item.last_message_kind, item.last_message_preview);
   const preview = previewBody
     ? item.last_message_sender_id === meId
       ? t("chats.youPreview", { preview: previewBody })
-      : previewBody
-    : t("chats.noMessages");
+      : isGroup
+        ? t("chats.senderPreview", {
+            sender: item.last_message_sender_name || t("chat.someone"),
+            preview: previewBody,
+          })
+        : previewBody
+    : isGroup
+      ? t("chats.groupNoMessages", { count: item.member_count })
+      : t("chats.noMessages");
   const badgeText = item.unread_count > 99 ? "99+" : String(item.unread_count);
 
   return (
     <Link
       href={`/chats/${item.conversation_id}`}
       data-conversation-id={item.conversation_id}
+      data-conversation-kind={item.kind}
       data-unread-count={item.unread_count}
       aria-label={
-        unread
-          ? t("chats.rowUnreadAria", { name, count: item.unread_count })
-          : t("chats.rowAria", { name })
+        isGroup
+          ? unread
+            ? t("chats.groupRowUnreadAria", { name, count: item.unread_count })
+            : t("chats.groupRowAria", { name })
+          : unread
+            ? t("chats.rowUnreadAria", { name, count: item.unread_count })
+            : t("chats.rowAria", { name })
       }
       className={cn(
         "press flex min-h-[72px] w-full items-center gap-3 border-b border-border/60 px-4 py-3",
@@ -113,9 +128,9 @@ function ConversationRow({
       )}
     >
       <Avatar
-        username={item.other_username}
+        username={isGroup ? `group-${item.conversation_id}` : item.other_username}
         displayName={name}
-        avatarUrl={item.other_avatar_url}
+        avatarUrl={isGroup ? item.avatar_url : item.other_avatar_url}
         size={48}
       />
       <span className="min-w-0 flex-1">

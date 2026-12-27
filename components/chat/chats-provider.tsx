@@ -151,6 +151,9 @@ export function ChatsProvider({ userId, initialUnreadCount, children }: ChatsPro
         notify({
           kind: "message",
           conversation_id: conversationId,
+          conversation_kind: payload.conversation_kind === "group" ? "group" : "direct",
+          conversation_title:
+            typeof payload.conversation_title === "string" ? payload.conversation_title : null,
           sender_id: typeof payload.sender_id === "string" ? payload.sender_id : undefined,
           seq: parseSeq(payload.seq) ?? undefined,
           message,

@@ -73,14 +73,26 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
       if (alertedIdsRef.current.has(message.id)) return;
       alertedIdsRef.current.add(message.id);
 
+      const sender = event.sender;
+      const isGroup = event.conversation_kind === "group";
+      const senderName =
+        message.sender_display_name ||
+        sender?.display_name ||
+        message.sender_username ||
+        sender?.username ||
+        t("chat.someone");
+      const previewBody = messagePreviewText(message.kind, message.body);
       const conversationId = message.conversation_id;
       const visible = document.visibilityState === "visible";
       const viewingThread = visible && activeRef.current === conversationId;
       if (viewingThread) return;
 
-      const sender = event.sender;
-      const name = sender ? sender.display_name || sender.username || t("app.name") : t("app.name");
-      const preview = messagePreviewText(message.kind, message.body);
+      const name = isGroup
+        ? event.conversation_title || t("chat.groupFallbackName")
+        : senderName;
+      const preview = isGroup
+        ? t("chat.groupAlertPreview", { sender: senderName, preview: previewBody })
+        : previewBody;
       const url = `/chats/${conversationId}`;
 
       if (visible) {
@@ -88,8 +100,8 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
           key: `${message.id}:${Date.now()}`,
           conversationId,
           name,
-          username: sender?.username ?? "",
-          avatarUrl: sender?.avatar_url ?? null,
+          username: isGroup ? `group-${conversationId}` : (sender?.username ?? ""),
+          avatarUrl: isGroup ? null : (sender?.avatar_url ?? null),
           preview,
         });
         clearTimer();
@@ -128,7 +140,9 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
       const supabase = createClient();
       const page = await fetchConversationsPage(supabase, null);
       for (const conversation of page.conversations) {
-        if (conversation.last_message_sender_id === userId) continue;
+        if (conversation.kind !== "group" && conversation.last_message_sender_id === userId) {
+          continue;
+        }
         if (!(Date.parse(conversation.last_message_at) > sinceMs)) continue;
         const messagesPage = await fetchMessagesPage(supabase, conversation.conversation_id, null);
         const missed = messagesPage.messages
@@ -143,14 +157,16 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
           presentAlert({
             kind: "message",
             conversation_id: message.conversation_id,
+            conversation_kind: conversation.kind,
+            conversation_title: conversation.title,
             sender_id: message.sender_id,
             seq: message.seq,
             message,
             sender: {
-              id: conversation.other_user_id,
-              username: conversation.other_username,
-              display_name: conversation.other_display_name,
-              avatar_url: conversation.other_avatar_url,
+              id: message.sender_id,
+              username: message.sender_username ?? "",
+              display_name: message.sender_display_name ?? "",
+              avatar_url: message.sender_avatar_url ?? null,
             },
           });
         }

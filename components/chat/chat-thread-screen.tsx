@@ -11,6 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { Avatar } from "@/components/app/avatar";
@@ -19,6 +20,7 @@ import { AttachmentSheet } from "@/components/chat/attachment-sheet";
 import { useChats } from "@/components/chat/chats-provider";
 import { ChatImageViewer, ChatMediaContent } from "@/components/chat/chat-media";
 import { ChatRichText } from "@/components/chat/chat-rich-text";
+import { GroupInfoSheet } from "@/components/chat/group-info-sheet";
 import {
   DeleteMessageSheet,
   MessageActionSheet,
@@ -40,6 +42,7 @@ import {
   ReplyIcon,
   SendIcon,
   TrashIcon,
+  UsersIcon,
   XIcon,
 } from "@/components/ui/icons";
 import { Toast } from "@/components/ui/toast";
@@ -79,7 +82,11 @@ import {
   toLocalMessage,
   upsertServerMessage,
 } from "@/lib/chat/messages";
-import { fetchConversationHeader, fetchMessagesPage } from "@/lib/chat/query";
+import {
+  fetchConversationHeader,
+  fetchConversationMembers,
+  fetchMessagesPage,
+} from "@/lib/chat/query";
 import {
   authenticateRealtime,
   isRecord,
@@ -88,7 +95,14 @@ import {
   parseSeq,
   removeChannelsForTopic,
 } from "@/lib/chat/realtime";
-import type { ChatMessage, ChatMessageKind, LocalMessage } from "@/lib/chat/types";
+import type {
+  ChatMember,
+  ChatMessage,
+  ChatMessageKind,
+  ConversationKind,
+  GroupRole,
+  LocalMessage,
+} from "@/lib/chat/types";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
@@ -102,6 +116,14 @@ const VIDEO_ACCEPT = CHAT_VIDEO_TYPES.join(",");
 interface ChatThreadScreenProps {
   meId: string;
   conversationId: string;
+  kind: ConversationKind;
+  title: string | null;
+  avatarUrl: string | null;
+  /** True when this conversation is a group (title/avatar/member metadata). */
+  myRole: GroupRole;
+  memberCount: number;
+  /** Initial members (groups only; empty for direct chats). */
+  initialMembers: ChatMember[];
   otherUser: {
     id: string;
     username: string;
@@ -216,7 +238,9 @@ function buildReplyFields(
     reply_body: target.deleted_at ? null : target.body || null,
     reply_kind: target.kind,
     reply_sender_id: target.sender_id,
-    reply_sender_name: mine ? t("chat.youName") : otherName,
+    reply_sender_name: mine
+      ? t("chat.youName")
+      : target.sender_display_name || target.sender_username || otherName,
     reply_deleted: Boolean(target.deleted_at),
   };
 }
@@ -282,6 +306,12 @@ function MessageListSkeleton() {
 export function ChatThreadScreen({
   meId,
   conversationId,
+  kind,
+  title,
+  avatarUrl,
+  myRole,
+  memberCount,
+  initialMembers,
   otherUser,
   initialOtherLastReadSeq,
   initialMessages,
@@ -289,7 +319,9 @@ export function ChatThreadScreen({
   initialFailed,
   initialNow,
 }: ChatThreadScreenProps) {
-  const { refreshUnread, setActiveConversationId } = useChats();
+  const router = useRouter();
+  const { refreshUnread, setActiveConversationId, subscribe } = useChats();
+  const isGroup = kind === "group";
   // The server renders timestamps in UTC; during SSR and the hydration render
   // the client does the same, then switches to the viewer's local timezone.
   const hydrated = useHydrated();
@@ -304,7 +336,13 @@ export function ChatThreadScreen({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadOlderFailed, setLoadOlderFailed] = useState(false);
   const [otherLastReadSeq, setOtherLastReadSeq] = useState(initialOtherLastReadSeq);
-  const [typing, setTyping] = useState(false);
+  const [groupTitle, setGroupTitle] = useState(title);
+  const [groupAvatarUrl] = useState(avatarUrl);
+  const [role, setRole] = useState<GroupRole>(myRole);
+  const [memberCountState, setMemberCountState] = useState(memberCount);
+  const [members, setMembers] = useState<ChatMember[]>(initialMembers);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [typers, setTypers] = useState<Record<string, string>>({});
   const [body, setBody] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [showNewPill, setShowNewPill] = useState(false);
@@ -333,6 +371,8 @@ export function ChatThreadScreen({
   const localOrderRef = useRef(0);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  const membersRef = useRef(members);
+  membersRef.current = members;
 
   const pendingUrlRef = useRef<string | null>(null);
   const localUrlsRef = useRef<Set<string>>(new Set());
@@ -350,11 +390,58 @@ export function ChatThreadScreen({
   const resyncingRef = useRef(false);
 
   const typingChannelRef = useRef<RealtimeChannel | null>(null);
-  const typingTimeoutRef = useRef<number | null>(null);
+  const typingTimeoutsRef = useRef<Map<string, number>>(new Map());
   const lastTypingSentRef = useRef(0);
   const typingActiveRef = useRef(false);
 
-  const name = otherUser.display_name || otherUser.username || t("app.name");
+  const groupName = groupTitle || t("chat.groupFallbackName");
+  const name = isGroup
+    ? groupName
+    : otherUser.display_name || otherUser.username || t("app.name");
+  const nameRef = useRef(name);
+  nameRef.current = name;
+
+  const groupOthers = useMemo(
+    () => (isGroup ? members.filter((member) => member.user_id !== meId) : []),
+    [isGroup, meId, members],
+  );
+  // Group read ticks turn double-check only once every other member has read
+  // the message; direct chats keep using the peer's cursor.
+  const readThreshold = isGroup
+    ? groupOthers.length > 0
+      ? Math.min(...groupOthers.map((member) => member.last_read_seq))
+      : otherLastReadSeq
+    : otherLastReadSeq;
+
+  function userNameFor(userId: string | null | undefined): string {
+    if (!userId) return t("chat.someone");
+    if (userId === meId) {
+      const me = members.find((member) => member.user_id === meId);
+      return me?.display_name || me?.username || t("chat.youName");
+    }
+    const member = members.find((row) => row.user_id === userId);
+    if (member) return member.display_name || member.username || t("chat.someone");
+    if (!isGroup && userId === otherUser.id) return name;
+    return t("chat.someone");
+  }
+
+  function senderNameForMessage(message: LocalMessage): string {
+    return (
+      message.sender_display_name ||
+      message.sender_username ||
+      userNameFor(message.sender_id)
+    );
+  }
+
+  const typingNames = Object.values(typers);
+  const typing = typingNames.length > 0;
+  const typingLabel = !typing
+    ? ""
+    : isGroup
+      ? typingNames.length === 1
+        ? t("chat.typingOne", { name: typingNames[0] })
+        : t("chat.typingMany", { names: typingNames.join(", ") })
+      : t("chat.typing");
 
   // Derived from the live list so reply/edit/options/delete always see the
   // newest body, reactions and tombstone state for the selected message.
@@ -701,11 +788,19 @@ export function ChatThreadScreen({
     resyncingRef.current = true;
     try {
       const supabase = createClient();
-      const [page, header] = await Promise.all([
+      const [page, header, memberList] = await Promise.all([
         fetchMessagesPage(supabase, conversationId, null),
         fetchConversationHeader(supabase, conversationId),
+        isGroup
+          ? fetchConversationMembers(supabase, conversationId)
+          : Promise.resolve<ChatMember[]>([]),
       ]);
       if (!mountedRef.current) return;
+      if (!header) {
+        // Removed from the group (or the conversation no longer exists).
+        router.replace("/chats");
+        return;
+      }
 
       const hadNew = page.messages.some(
         (message) => !hasServerMessage(messagesRef.current, message, meId),
@@ -739,15 +834,55 @@ export function ChatThreadScreen({
         );
       }
       setMessagesFailed(false);
-      if (header) {
-        setOtherLastReadSeq((prev) => Math.max(prev, header.other_last_read_seq));
+      if (header.kind === "group") {
+        setGroupTitle(header.title);
+        setRole(header.my_role);
+        setMemberCountState(header.member_count);
+        setMembers(memberList);
       }
+      setOtherLastReadSeq((prev) => Math.max(prev, header.other_last_read_seq));
     } catch {
       // Keep the current thread; the next event, focus or reconnect resyncs.
     } finally {
       resyncingRef.current = false;
     }
-  }, [conversationId, meId]);
+  }, [conversationId, isGroup, meId, router]);
+
+  const refreshGroupState = useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const [header, memberList] = await Promise.all([
+        fetchConversationHeader(supabase, conversationId),
+        fetchConversationMembers(supabase, conversationId),
+      ]);
+      if (!mountedRef.current) return;
+      if (!header) {
+        router.replace("/chats");
+        return;
+      }
+      if (header.kind === "group") {
+        setGroupTitle(header.title);
+        setRole(header.my_role);
+        setMemberCountState(header.member_count);
+        setMembers(memberList);
+      }
+      setOtherLastReadSeq((prev) => Math.max(prev, header.other_last_read_seq));
+    } catch {
+      // Keep the current view; the next live event or focus resyncs.
+    }
+  }, [conversationId, router]);
+
+  // The user topic also carries membership refresh hints (for example being
+  // removed from a group, where the conversation topic may already be closed
+  // to us); refresh or leave the thread when one names this conversation.
+  useEffect(() => {
+    if (!isGroup) return;
+    return subscribe((event) => {
+      if (event.kind === "update" && event.conversation_id === conversationId) {
+        void refreshGroupState();
+      }
+    });
+  }, [conversationId, isGroup, refreshGroupState, subscribe]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -789,10 +924,24 @@ export function ChatThreadScreen({
   const handleIncomingRead = useCallback(
     (payload: { conversation_id: string; user_id: string; last_read_seq: number }) => {
       if (payload.conversation_id !== conversationId) return;
+      if (isGroup) {
+        if (payload.user_id === meId) return;
+        setMembers((prev) =>
+          prev.map((member) =>
+            member.user_id === payload.user_id
+              ? {
+                  ...member,
+                  last_read_seq: Math.max(member.last_read_seq, payload.last_read_seq),
+                }
+              : member,
+          ),
+        );
+        return;
+      }
       if (payload.user_id !== otherUser.id) return;
       setOtherLastReadSeq((prev) => Math.max(prev, payload.last_read_seq));
     },
-    [conversationId, otherUser.id],
+    [conversationId, isGroup, meId, otherUser.id],
   );
 
   const handleIncomingUpdate = useCallback(
@@ -846,6 +995,21 @@ export function ChatThreadScreen({
     const supabase = createClient();
     const conversationTopic = `conversation:${conversationId}`;
     const typingTopic = `typing:${conversationId}`;
+    setTypers({});
+
+    const clearTypingUser = (userId: string) => {
+      const timer = typingTimeoutsRef.current.get(userId);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        typingTimeoutsRef.current.delete(userId);
+      }
+      setTypers((prev) => {
+        if (!(userId in prev)) return prev;
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      });
+    };
 
     void (async () => {
       await authenticateRealtime(supabase);
@@ -883,6 +1047,27 @@ export function ChatThreadScreen({
           const parsed = parseTopicRead(broadcast.payload);
           if (parsed) handleIncomingRead(parsed);
         })
+        .on("broadcast", { event: "membership" }, (broadcast) => {
+          if (cancelled) return;
+          const payload = broadcast.payload;
+          if (!isRecord(payload)) return;
+          if (
+            typeof payload.conversation_id === "string" &&
+            payload.conversation_id !== conversationId
+          ) {
+            return;
+          }
+          if (typeof payload.title === "string") setGroupTitle(payload.title);
+          if (
+            (payload.action === "removed" || payload.action === "left") &&
+            payload.user_id === meId
+          ) {
+            // Removed from the group while viewing it: leave the thread.
+            router.replace("/chats");
+            return;
+          }
+          void refreshGroupState();
+        })
         .subscribe((status) => {
           if (cancelled) return;
           if (status === "SUBSCRIBED") {
@@ -898,22 +1083,42 @@ export function ChatThreadScreen({
           if (cancelled) return;
           const payload = broadcast.payload;
           if (!isRecord(payload)) return;
-          if (payload.user_id !== otherUser.id) return;
+          if (typeof payload.user_id !== "string") return;
           if (typeof payload.typing !== "boolean") return;
+          const userId = payload.user_id;
+          if (userId === meId) return;
+          if (!isGroup && userId !== otherUser.id) return;
 
-          if (typingTimeoutRef.current !== null) {
-            window.clearTimeout(typingTimeoutRef.current);
-            typingTimeoutRef.current = null;
+          const existingTimer = typingTimeoutsRef.current.get(userId);
+          if (existingTimer !== undefined) {
+            window.clearTimeout(existingTimer);
+            typingTimeoutsRef.current.delete(userId);
           }
-          if (payload.typing) {
-            setTyping(true);
-            typingTimeoutRef.current = window.setTimeout(() => {
-              typingTimeoutRef.current = null;
-              if (!cancelled) setTyping(false);
-            }, CHAT_TYPING_TIMEOUT_MS);
-          } else {
-            setTyping(false);
+          if (!payload.typing) {
+            clearTypingUser(userId);
+            return;
           }
+
+          let memberName = nameRef.current;
+          if (isGroup) {
+            const member = membersRef.current.find((row) => row.user_id === userId);
+            memberName = member
+              ? member.display_name || member.username || t("chat.someone")
+              : t("chat.someone");
+          }
+          setTypers((prev) => ({ ...prev, [userId]: memberName }));
+          const timer = window.setTimeout(() => {
+            typingTimeoutsRef.current.delete(userId);
+            if (!cancelled) {
+              setTypers((prev) => {
+                if (!(userId in prev)) return prev;
+                const next = { ...prev };
+                delete next[userId];
+                return next;
+              });
+            }
+          }, CHAT_TYPING_TIMEOUT_MS);
+          typingTimeoutsRef.current.set(userId, timer);
         })
         .subscribe();
 
@@ -922,10 +1127,8 @@ export function ChatThreadScreen({
 
     return () => {
       cancelled = true;
-      if (typingTimeoutRef.current !== null) {
-        window.clearTimeout(typingTimeoutRef.current);
-        typingTimeoutRef.current = null;
-      }
+      for (const timer of typingTimeoutsRef.current.values()) window.clearTimeout(timer);
+      typingTimeoutsRef.current.clear();
       const typingNow = typingChannelRef.current;
       if (typingNow && typingActiveRef.current) {
         typingActiveRef.current = false;
@@ -951,8 +1154,11 @@ export function ChatThreadScreen({
     handleIncomingReaction,
     handleIncomingRead,
     handleIncomingUpdate,
+    isGroup,
     meId,
     otherUser.id,
+    refreshGroupState,
+    router,
     syncNewest,
   ]);
 
@@ -1436,7 +1642,7 @@ export function ChatThreadScreen({
     if (message.status === "failed") {
       return <span className="sr-only">{t("chat.statusFailed")}</span>;
     }
-    const read = message.seq !== null && otherLastReadSeq >= message.seq;
+    const read = message.seq !== null && readThreshold >= message.seq;
     return read ? (
       <>
         <CheckCheckIcon className="h-4 w-4" />
@@ -1454,9 +1660,13 @@ export function ChatThreadScreen({
     if (!message.reply_to_id) return null;
     const bubbleTone =
       mine && !failed && !deleted ? "text-primary-foreground" : "text-foreground";
-    const replyName =
-      message.reply_sender_name ||
-      (message.reply_sender_id === meId ? t("chat.youName") : name);
+    const replyName = message.reply_sender_name
+      ? message.reply_sender_name
+      : message.reply_sender_id === meId
+        ? t("chat.youName")
+        : message.reply_sender_id
+          ? userNameFor(message.reply_sender_id)
+          : name;
     const replyPreview = message.reply_deleted
       ? t("chat.replyDeleted")
       : messagePreviewText(message.reply_kind ?? "text", message.reply_body) ||
@@ -1539,6 +1749,7 @@ export function ChatThreadScreen({
     const mine = message.sender_id === meId;
     const failed = message.status === "failed";
     const deleted = Boolean(message.deleted_at);
+    const senderName = senderNameForMessage(message);
     const time = formatMessageTime(message.created_at, displayTimeZone);
     const hasVisualMedia = message.kind !== "text" && !deleted;
     const isMediaBubble = hasVisualMedia;
@@ -1602,7 +1813,7 @@ export function ChatThreadScreen({
           <>
             <ChatMediaContent
               message={message}
-              otherName={name}
+              otherName={isGroup ? senderName : name}
               mine={mine && !failed}
               onOpenImage={setViewerUrl}
             />
@@ -1653,6 +1864,19 @@ export function ChatThreadScreen({
           )}
         >
           <div className={bubbleClass}>
+            {isGroup && !mine ? (
+              <span
+                data-sender-name="true"
+                className={cn(
+                  "block max-w-full truncate text-xs leading-tight font-semibold",
+                  deleted ? "mb-1 text-muted" : "text-primary",
+                  isMediaBubble && "px-1.5 pt-0.5",
+                  !deleted && !isMediaBubble && "mb-0.5",
+                )}
+              >
+                {senderName}
+              </span>
+            ) : null}
             {content}
             <span
               className={cn(
@@ -1702,7 +1926,9 @@ export function ChatThreadScreen({
   const replyName = replyTarget
     ? replyTarget.sender_id === meId
       ? t("chat.youName")
-      : name
+      : replyTarget.sender_display_name ||
+        replyTarget.sender_username ||
+        userNameFor(replyTarget.sender_id)
     : name;
   const replyPreviewText = replyTarget
     ? replyTarget.deleted_at
@@ -1718,7 +1944,7 @@ export function ChatThreadScreen({
         fullHeight
         header={({ goBack }) => (
           <header className="glass-bar z-20 shrink-0 border-b">
-            <div className="relative flex h-14 items-center gap-2 pr-3 pl-14">
+            <div className={cn("relative flex h-14 items-center gap-2 pl-14", isGroup ? "pr-14" : "pr-3")}>
               <button
                 type="button"
                 onClick={goBack}
@@ -1728,9 +1954,9 @@ export function ChatThreadScreen({
                 <ArrowLeftIcon className="h-5 w-5" />
               </button>
               <Avatar
-                username={otherUser.username}
+                username={isGroup ? `group-${conversationId}` : otherUser.username}
                 displayName={name}
-                avatarUrl={otherUser.avatar_url}
+                avatarUrl={isGroup ? groupAvatarUrl : otherUser.avatar_url}
                 size={36}
               />
               <div className="min-w-0 flex-1">
@@ -1741,9 +1967,31 @@ export function ChatThreadScreen({
                   data-typing={typing ? "true" : "false"}
                   className="truncate text-xs leading-tight text-muted"
                 >
-                  {typing ? t("chat.typing") : t("post.handle", { username: otherUser.username })}
+                  {typing
+                    ? typingLabel
+                    : isGroup
+                      ? t(
+                          (members.length > 0 ? members.length : memberCountState) === 1
+                            ? "group.memberCountOne"
+                            : "group.memberCount",
+                          {
+                            count: members.length > 0 ? members.length : memberCountState,
+                          },
+                        )
+                      : t("post.handle", { username: otherUser.username })}
                 </p>
               </div>
+              {isGroup ? (
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(true)}
+                  aria-label={t("group.infoAria", { name })}
+                  data-group-info="true"
+                  className="press absolute top-1/2 right-1.5 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground"
+                >
+                  <UsersIcon className="h-5 w-5" />
+                </button>
+              ) : null}
             </div>
           </header>
         )}
@@ -1793,7 +2041,9 @@ export function ChatThreadScreen({
                   {t("chat.emptyTitle")}
                 </h2>
                 <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-muted">
-                  {t("chat.emptyBody", { name })}
+                  {isGroup
+                    ? t("chat.groupEmptyBody", { name })
+                    : t("chat.emptyBody", { name })}
                 </p>
               </section>
             ) : (
@@ -2134,6 +2384,25 @@ export function ChatThreadScreen({
         }}
         onConfirm={(message) => void confirmDelete(message)}
       />
+
+      {isGroup ? (
+        <GroupInfoSheet
+          open={infoOpen}
+          onClose={() => setInfoOpen(false)}
+          conversationId={conversationId}
+          meId={meId}
+          title={groupName}
+          avatarUrl={groupAvatarUrl}
+          members={members}
+          myRole={role}
+          onRefresh={refreshGroupState}
+          onTitleChange={setGroupTitle}
+          onLeft={() => {
+            setInfoOpen(false);
+            router.replace("/chats");
+          }}
+        />
+      ) : null}
 
       {viewerUrl ? (
         <ChatImageViewer url={viewerUrl} name={name} onClose={() => setViewerUrl(null)} />

@@ -1,10 +1,28 @@
-/** Shapes returned by the direct-chat data layer and used by the chat UI. */
+/** Shapes returned by the chat data layer and used by the chat UI. */
 
 export type ChatMessageKind = "text" | "image" | "video" | "audio";
 
-/** One row in the Chats tab: the other member, last-message summary and my unread count. */
+export type ConversationKind = "direct" | "group";
+
+export type GroupRole = "owner" | "member";
+
+/** One member of a conversation (group info + per-member read cursors). */
+export interface ChatMember {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  role: GroupRole;
+  joined_at: string;
+  last_read_seq: number;
+}
+
+/** One row in the Chats tab: direct peer or group title, last-message summary and my unread count. */
 export interface ConversationSummary {
   conversation_id: string;
+  kind: ConversationKind;
+  title: string | null;
+  avatar_url: string | null;
   other_user_id: string;
   other_username: string;
   other_display_name: string;
@@ -13,8 +31,10 @@ export interface ConversationSummary {
   last_message_seq: number;
   last_message_preview: string | null;
   last_message_sender_id: string | null;
+  last_message_sender_name: string | null;
   last_message_kind: ChatMessageKind;
   unread_count: number;
+  member_count: number;
 }
 
 export interface ConversationsPage {
@@ -39,6 +59,9 @@ export interface ChatMessage {
   id: string;
   conversation_id: string;
   sender_id: string;
+  sender_username?: string;
+  sender_display_name?: string;
+  sender_avatar_url?: string | null;
   seq: number;
   kind: ChatMessageKind;
   body: string;
@@ -66,14 +89,19 @@ export interface MessagesPage {
   hasMore: boolean;
 }
 
-/** Header data for a thread (the other member + their read cursor). */
+/** Header data for a thread (direct peer, or group title/role + all-read cursor). */
 export interface ConversationHeader {
   conversation_id: string;
+  kind: ConversationKind;
+  title: string | null;
+  avatar_url: string | null;
   other_user_id: string;
   other_username: string;
   other_display_name: string;
   other_avatar_url: string | null;
   other_last_read_seq: number;
+  member_count: number;
+  my_role: GroupRole;
 }
 
 /**
@@ -87,6 +115,9 @@ export interface LocalMessage {
   id: string | null;
   conversation_id: string;
   sender_id: string;
+  sender_username?: string;
+  sender_display_name?: string;
+  sender_avatar_url?: string | null;
   seq: number | null;
   kind: ChatMessageKind;
   body: string;
@@ -153,6 +184,8 @@ export interface ChatRealtimeEvent {
   /** "ready" fires on every (re)subscribe so listeners can catch up on gap messages. */
   kind: "message" | "read" | "update" | "ready";
   conversation_id?: string;
+  conversation_kind?: ConversationKind;
+  conversation_title?: string | null;
   sender_id?: string;
   user_id?: string;
   message_id?: string;

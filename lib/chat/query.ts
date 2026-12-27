@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { CHAT_MESSAGES_PAGE_SIZE, CHATS_PAGE_SIZE } from "./constants";
 import type {
+  ChatMember,
   ChatMessage,
   ChatMessageKind,
   ChatReaction,
@@ -14,7 +15,10 @@ import type {
 
 export interface ConversationRow {
   conversation_id: string;
-  other_user_id: string;
+  kind: string | null;
+  title: string | null;
+  avatar_url: string | null;
+  other_user_id: string | null;
   other_username: string | null;
   other_display_name: string | null;
   other_avatar_url: string | null;
@@ -22,23 +26,43 @@ export interface ConversationRow {
   last_message_seq: number | string | null;
   last_message_preview: string | null;
   last_message_sender_id: string | null;
+  last_message_sender_name: string | null;
   last_message_kind: string | null;
   unread_count: number | string | null;
+  member_count: number | string | null;
 }
 
 interface HeaderRow {
   conversation_id: string;
-  other_user_id: string;
+  kind: string | null;
+  title: string | null;
+  avatar_url: string | null;
+  other_user_id: string | null;
   other_username: string | null;
   other_display_name: string | null;
   other_avatar_url: string | null;
   other_last_read_seq: number | string | null;
+  member_count: number | string | null;
+  my_role: string | null;
+}
+
+interface MemberRow {
+  user_id: string;
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  role: string | null;
+  joined_at: string;
+  last_read_seq: number | string | null;
 }
 
 export interface MessageRow {
   id: string;
   conversation_id: string;
   sender_id: string;
+  sender_username?: string | null;
+  sender_display_name?: string | null;
+  sender_avatar_url?: string | null;
   seq: number | string;
   kind: string | null;
   body: string | null;
@@ -115,6 +139,9 @@ export function mapMessageRow(row: MessageRow): ChatMessage {
     id: row.id,
     conversation_id: row.conversation_id,
     sender_id: row.sender_id,
+    sender_username: row.sender_username ?? undefined,
+    sender_display_name: row.sender_display_name ?? undefined,
+    sender_avatar_url: row.sender_avatar_url ?? null,
     seq: toInt(row.seq),
     kind: parseMessageKind(row.kind),
     body: row.body ?? "",
@@ -140,7 +167,10 @@ export function mapMessageRow(row: MessageRow): ChatMessage {
 function mapConversationRow(row: ConversationRow): ConversationSummary {
   return {
     conversation_id: row.conversation_id,
-    other_user_id: row.other_user_id,
+    kind: row.kind === "group" ? "group" : "direct",
+    title: row.title,
+    avatar_url: row.avatar_url,
+    other_user_id: row.other_user_id ?? "",
     other_username: row.other_username ?? "",
     other_display_name: row.other_display_name ?? "",
     other_avatar_url: row.other_avatar_url,
@@ -148,8 +178,10 @@ function mapConversationRow(row: ConversationRow): ConversationSummary {
     last_message_seq: toCount(row.last_message_seq),
     last_message_preview: row.last_message_preview,
     last_message_sender_id: row.last_message_sender_id,
+    last_message_sender_name: row.last_message_sender_name,
     last_message_kind: parseMessageKind(row.last_message_kind),
     unread_count: toCount(row.unread_count),
+    member_count: toCount(row.member_count) || 1,
   };
 }
 
@@ -196,12 +228,38 @@ export async function fetchConversationHeader(
 
   return {
     conversation_id: row.conversation_id,
-    other_user_id: row.other_user_id,
+    kind: row.kind === "group" ? "group" : "direct",
+    title: row.title,
+    avatar_url: row.avatar_url,
+    other_user_id: row.other_user_id ?? "",
     other_username: row.other_username ?? "",
     other_display_name: row.other_display_name ?? "",
     other_avatar_url: row.other_avatar_url,
     other_last_read_seq: toCount(row.other_last_read_seq),
+    member_count: toCount(row.member_count) || 1,
+    my_role: row.my_role === "owner" ? "owner" : "member",
   };
+}
+
+/** Members of a conversation (group info + per-member read cursors). */
+export async function fetchConversationMembers(
+  supabase: SupabaseClient,
+  conversationId: string,
+): Promise<ChatMember[]> {
+  const { data, error } = await supabase.rpc("get_conversation_members", {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw error;
+
+  return ((data ?? []) as MemberRow[]).map((row) => ({
+    user_id: row.user_id,
+    username: row.username ?? "",
+    display_name: row.display_name ?? row.username ?? "",
+    avatar_url: row.avatar_url,
+    role: row.role === "owner" ? "owner" : "member",
+    joined_at: row.joined_at,
+    last_read_seq: toCount(row.last_read_seq),
+  }));
 }
 
 /**

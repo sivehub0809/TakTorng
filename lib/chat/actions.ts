@@ -26,6 +26,73 @@ export async function getOrCreateDm(
   return id;
 }
 
+/** Create a group chat with the caller as owner and open its thread. */
+export async function createGroupChat(
+  supabase: SupabaseClient,
+  title: string,
+  memberIds: string[],
+): Promise<string> {
+  const { data, error } = await supabase.rpc("create_group_chat", {
+    p_title: title,
+    p_member_ids: memberIds,
+  });
+  if (error) throw error;
+  const id = typeof data === "string" ? data : "";
+  if (!UUID_RE.test(id)) throw new Error("Group was not created");
+  return id;
+}
+
+/** Rename a group (owner only). */
+export async function updateGroupTitle(
+  supabase: SupabaseClient,
+  conversationId: string,
+  title: string,
+): Promise<void> {
+  const { error } = await supabase.rpc("update_group_title", {
+    p_conversation_id: conversationId,
+    p_title: title,
+  });
+  if (error) throw error;
+}
+
+/** Add people to a group (owner only); returns how many were added. */
+export async function addGroupMembers(
+  supabase: SupabaseClient,
+  conversationId: string,
+  userIds: string[],
+): Promise<number> {
+  const { data, error } = await supabase.rpc("add_group_members", {
+    p_conversation_id: conversationId,
+    p_user_ids: userIds,
+  });
+  if (error) throw error;
+  return toInt(data as number | string | null | undefined);
+}
+
+/** Remove another member from a group (owner only). */
+export async function removeGroupMember(
+  supabase: SupabaseClient,
+  conversationId: string,
+  userId: string,
+): Promise<void> {
+  const { error } = await supabase.rpc("remove_group_member", {
+    p_conversation_id: conversationId,
+    p_user_id: userId,
+  });
+  if (error) throw error;
+}
+
+/** Leave a group (transfers ownership when the owner leaves). */
+export async function leaveGroup(
+  supabase: SupabaseClient,
+  conversationId: string,
+): Promise<void> {
+  const { error } = await supabase.rpc("leave_group", {
+    p_conversation_id: conversationId,
+  });
+  if (error) throw error;
+}
+
 export interface SendMessageInput {
   conversationId: string;
   senderId: string;

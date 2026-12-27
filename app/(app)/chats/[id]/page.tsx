@@ -2,8 +2,12 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { ChatThreadScreen } from "@/components/chat/chat-thread-screen";
-import { fetchConversationHeader, fetchMessagesPage } from "@/lib/chat/query";
-import type { ChatMessage } from "@/lib/chat/types";
+import {
+  fetchConversationHeader,
+  fetchConversationMembers,
+  fetchMessagesPage,
+} from "@/lib/chat/query";
+import type { ChatMember, ChatMessage } from "@/lib/chat/types";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -13,9 +17,10 @@ export const metadata: Metadata = { title: t("meta.chat") };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Pushed 1:1 chat thread (/chats/[id]): server-loads the header (other member +
- * their read cursor) and the newest page of messages. Malformed ids and
- * conversations the signed-in user is not a member of show not-found.
+ * Pushed chat thread (/chats/[id]): server-loads the header (direct peer or
+ * group title/role, plus the read cursor(s)) and the newest page of messages.
+ * Malformed ids and conversations the signed-in user is not a member of show
+ * not-found.
  */
 export default async function ChatThreadPage({
   params,
@@ -37,6 +42,16 @@ export default async function ChatThreadPage({
   const header = await fetchConversationHeader(supabase, id);
   if (!header) notFound();
 
+  let initialMembers: ChatMember[] = [];
+  if (header.kind === "group") {
+    try {
+      initialMembers = await fetchConversationMembers(supabase, id);
+    } catch {
+      // The thread resyncs the member list once it subscribes.
+      initialMembers = [];
+    }
+  }
+
   let initialMessages: ChatMessage[] = [];
   let initialHasMore = false;
   let initialFailed = false;
@@ -55,6 +70,12 @@ export default async function ChatThreadPage({
     <ChatThreadScreen
       meId={user.id}
       conversationId={header.conversation_id}
+      kind={header.kind}
+      title={header.title}
+      avatarUrl={header.avatar_url}
+      myRole={header.my_role}
+      memberCount={header.member_count}
+      initialMembers={initialMembers}
       otherUser={{
         id: header.other_user_id,
         username: header.other_username,
