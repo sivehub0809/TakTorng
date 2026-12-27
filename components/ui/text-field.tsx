@@ -53,7 +53,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={message ? messageId : undefined}
           className={cn(
-            "h-12 w-full rounded-full border bg-surface px-5 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none focus-visible:outline-none disabled:opacity-60",
+            "glass-field h-12 w-full rounded-full border px-5 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none focus-visible:outline-none disabled:opacity-60",
             error ? "border-danger" : "border-field-border",
             trailing ? "pr-14" : undefined,
             className,

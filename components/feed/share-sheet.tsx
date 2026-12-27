@@ -136,7 +136,7 @@ export function ShareSheet({ post, onClose, onToast }: ShareSheetProps) {
           onClick={() => void handleCopy()}
           disabled={copying || !url}
           aria-busy={copying || undefined}
-          className="press flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+          className="press flex h-12 w-full items-center justify-center gap-2 rounded-full glass-primary px-6 text-base font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
         >
           {copying ? (
             <span
@@ -161,7 +161,7 @@ export function ShareSheet({ post, onClose, onToast }: ShareSheetProps) {
             onClick={() => void handleNativeShare()}
             disabled={sharing || !url}
             aria-busy={sharing || undefined}
-            className="press flex h-12 w-full items-center justify-center gap-2 rounded-full border border-border px-6 text-base font-semibold text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+            className="press glass-button flex h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-base font-semibold text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
           >
             {sharing ? (
               <span

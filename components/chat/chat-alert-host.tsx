@@ -183,7 +183,7 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
       role="alert"
       className="pointer-events-none fixed top-[calc(0.5rem+env(safe-area-inset-top))] left-1/2 z-[70] w-full max-w-md -translate-x-1/2 px-3"
     >
-      <div className="pill-in pointer-events-auto flex items-center gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-xl">
+      <div className="pill-in glass-panel pointer-events-auto flex items-center gap-1 rounded-2xl p-1.5">
         <button
           type="button"
           onClick={() => {

@@ -239,7 +239,7 @@ export function ProfilePosts({
               setLoadMoreFailed(false);
               void loadMore();
             }}
-            className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+            className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
           >
             {t("feed.retry")}
           </button>

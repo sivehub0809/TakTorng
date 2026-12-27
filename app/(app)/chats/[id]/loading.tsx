@@ -5,10 +5,10 @@ import { t } from "@/lib/i18n";
 export default function ChatThreadLoading() {
   return (
     <div
-      className="screen-slide flex h-dvh flex-1 flex-col overflow-hidden bg-background"
+      className="screen-slide app-surface flex h-dvh flex-1 flex-col overflow-hidden"
       aria-busy="true"
     >
-      <header className="shrink-0 border-b border-border/60 bg-background/85 backdrop-blur-xl">
+      <header className="glass-bar shrink-0 border-b">
         <div className="relative flex h-14 items-center gap-2 pr-3 pl-14">
           <span className="absolute top-1/2 left-1.5 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-foreground">
             <ArrowLeftIcon className="h-5 w-5" />

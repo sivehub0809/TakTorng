@@ -39,7 +39,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label={t("nav.label")}
-      className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-border/60 bg-background/85 backdrop-blur-xl"
+      className="glass-nav fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t"
     >
       <div className="grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
         {ITEMS.map(({ href, label, Icon, badge }) => {

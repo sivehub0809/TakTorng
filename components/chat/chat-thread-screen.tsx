@@ -1553,8 +1553,8 @@ export function ChatThreadScreen({
             failed
               ? "border border-danger/40 bg-danger/10 text-foreground"
               : mine
-                ? "bg-primary text-primary-foreground"
-                : "bg-surface text-foreground",
+                ? "bubble-mine text-primary-foreground"
+                : "glass-bubble text-foreground",
             isMediaBubble ? "p-1.5" : "px-3.5 py-2",
           ),
     );
@@ -1717,7 +1717,7 @@ export function ChatThreadScreen({
         fallbackHref="/chats"
         fullHeight
         header={({ goBack }) => (
-          <header className="z-20 shrink-0 border-b border-border/60 bg-background/85 backdrop-blur-xl">
+          <header className="glass-bar z-20 shrink-0 border-b">
             <div className="relative flex h-14 items-center gap-2 pr-3 pl-14">
               <button
                 type="button"
@@ -1816,7 +1816,7 @@ export function ChatThreadScreen({
                         setLoadOlderFailed(false);
                         void loadOlder();
                       }}
-                      className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                      className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
                     >
                       {t("feed.retry")}
                     </button>
@@ -1827,7 +1827,7 @@ export function ChatThreadScreen({
                       type="button"
                       onClick={() => void loadOlder()}
                       data-load-older="true"
-                      className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                      className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
                     >
                       {t("chat.loadOlder")}
                     </button>
@@ -1857,7 +1857,7 @@ export function ChatThreadScreen({
                 type="button"
                 onClick={jumpToBottom}
                 data-new-message-pill="true"
-                className="press pill-in pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-surface"
+                className="press pill-in glass-panel pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-foreground hover:bg-surface"
               >
                 <ArrowDownIcon className="h-4 w-4" />
                 {t("chat.newMessage")}
@@ -1869,7 +1869,7 @@ export function ChatThreadScreen({
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="shrink-0 border-t border-border/60 bg-background px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+          className="glass-composer shrink-0 border-t px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         >
           <input
             ref={photoInputRef}
@@ -2024,7 +2024,7 @@ export function ChatThreadScreen({
                 onClick={stopRecording}
                 aria-label={t("chat.stopRecording")}
                 data-stop-recording="true"
-                className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full glass-primary text-primary-foreground"
               >
                 <SendIcon className="h-5 w-5" />
               </button>
@@ -2056,7 +2056,7 @@ export function ChatThreadScreen({
                 disabled={savingEdit}
                 enterKeyHint={editTarget ? "done" : "send"}
                 autoComplete="off"
-                className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-2xl bg-surface px-4 py-2.5 text-base leading-snug text-foreground placeholder:text-muted focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
+                className="glass-field max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border px-4 py-2.5 text-base leading-snug text-foreground placeholder:text-muted focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
               />
               {showSendControls ? (
                 <button
@@ -2065,7 +2065,7 @@ export function ChatThreadScreen({
                   aria-label={editTarget ? t("chat.saveEdit") : t("chat.send")}
                   aria-busy={savingEdit || undefined}
                   data-send-message={editTarget ? "save" : "send"}
-                  className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full glass-primary text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {savingEdit ? (
                     <span
@@ -2084,7 +2084,7 @@ export function ChatThreadScreen({
                   onClick={handleStartRecording}
                   aria-label={t("chat.recordVoice")}
                   data-record-voice="true"
-                  className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full glass-primary text-primary-foreground"
                 >
                   <MicIcon className="h-5 w-5" />
                 </button>

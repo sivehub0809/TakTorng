@@ -25,7 +25,7 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
   ];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-xl">
+    <header className="glass-bar sticky top-0 z-20 border-b">
       <div className="relative flex h-14 items-center justify-center px-14">
         <Link
           href="/profile"
@@ -54,7 +54,7 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
         <div
           role="tablist"
           aria-label={t("feed.tabsLabel")}
-          className="grid grid-cols-2 gap-1 rounded-full bg-surface p-1"
+          className="glass-segment grid grid-cols-2 gap-1 rounded-full p-1"
         >
           {tabs.map(({ value, label }) => {
             const active = scope === value;
@@ -68,7 +68,7 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
                 className={cn(
                   "press inline-flex h-11 items-center justify-center rounded-full px-3 text-sm font-semibold",
                   active
-                    ? "bg-background text-foreground"
+                    ? "glass-segment-active text-foreground"
                     : "text-muted hover:text-foreground",
                 )}
               >

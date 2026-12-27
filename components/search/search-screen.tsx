@@ -412,7 +412,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
     <main className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
       <ScreenHeader title={t("nav.search")} />
 
-      <div className="sticky top-14 z-10 border-b border-border/60 bg-background/85 px-4 pt-3 pb-3 backdrop-blur-xl">
+      <div className="glass-bar sticky top-14 z-10 border-b px-4 pt-3 pb-3">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-muted" />
           <input
@@ -424,7 +424,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
             aria-label={t("search.placeholder")}
             autoComplete="off"
             enterKeyHint="search"
-            className="h-12 w-full rounded-full border border-field-border bg-surface pr-12 pl-11 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none"
+            className="glass-field h-12 w-full rounded-full border pr-12 pl-11 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none"
           />
           {query ? (
             <button
@@ -441,7 +441,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
         <div
           role="tablist"
           aria-label={t("search.tabsLabel")}
-          className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-surface p-1"
+          className="glass-segment mt-3 grid grid-cols-2 gap-1 rounded-full p-1"
         >
           {(["people", "posts"] as const).map((value) => {
             const active = tab === value;
@@ -455,7 +455,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
                 className={cn(
                   "press inline-flex h-11 items-center justify-center rounded-full px-3 text-sm font-semibold",
                   active
-                    ? "bg-background text-foreground"
+                    ? "glass-segment-active text-foreground"
                     : "text-muted hover:text-foreground",
                 )}
               >
@@ -607,7 +607,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
                   setLoadMoreFailed(false);
                   void loadMorePosts();
                 }}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("feed.retry")}
               </button>
@@ -619,7 +619,7 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
               <button
                 type="button"
                 onClick={() => void loadMorePosts()}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("search.loadMore")}
               </button>

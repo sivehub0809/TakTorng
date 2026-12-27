@@ -359,7 +359,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
             onClick={() => void refreshNewPosts()}
             disabled={refreshingNew}
             aria-busy={refreshingNew || undefined}
-            className="pill-in press pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-default disabled:opacity-80"
+            className="pill-in press pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full glass-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-default disabled:opacity-80"
           >
             <ArrowUpIcon className="h-4 w-4" />
             {refreshingNew
@@ -420,7 +420,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
             </p>
             <Link
               href="/search"
-              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full glass-primary px-6 text-base font-semibold text-primary-foreground"
             >
               <SearchIcon className="h-5 w-5" />
               {t("feed.findPeople")}
@@ -440,7 +440,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
             <button
               type="button"
               onClick={() => setComposerOpen(true)}
-              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+              className="press mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full glass-primary px-6 text-base font-semibold text-primary-foreground"
             >
               <PlusIcon className="h-5 w-5" strokeWidth={2.2} />
               {t("feed.writePost")}
@@ -487,7 +487,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
                   setLoadMoreFailed(false);
                   void loadMore();
                 }}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("feed.retry")}
               </button>
@@ -510,7 +510,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
           type="button"
           onClick={() => setComposerOpen(true)}
           aria-label={t("feed.writePost")}
-          className="spring-press pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+          className="spring-press glass-fab pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full text-primary-foreground"
         >
           <PlusIcon className="h-7 w-7" strokeWidth={2.2} />
         </button>

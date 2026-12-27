@@ -263,7 +263,7 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={saving}
-              className="press inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+              className="press glass-pill inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ImageIcon className="h-5 w-5" />
               {t(hasPhoto ? "profile.avatarChange" : "profile.avatarAdd")}
@@ -299,7 +299,7 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
             aria-invalid={nameError ? true : undefined}
             aria-describedby={nameError ? "edit-profile-name-message" : undefined}
             className={cn(
-              "h-12 w-full rounded-2xl border bg-surface px-4 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60",
+              "glass-field h-12 w-full rounded-2xl border px-4 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60",
               nameError ? "border-danger" : "border-field-border",
             )}
           />
@@ -334,7 +334,7 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
             maxLength={BIO_MAX}
             rows={3}
             disabled={saving}
-            className="w-full resize-none rounded-2xl border border-field-border bg-surface px-4 py-3 text-base leading-relaxed text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
+            className="glass-field w-full resize-none rounded-2xl border px-4 py-3 text-base leading-relaxed text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
           />
         </div>
 

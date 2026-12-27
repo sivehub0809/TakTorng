@@ -72,7 +72,7 @@ export function ChatEntryButton({
           aria-label={ariaLabel}
           aria-busy={pending || undefined}
           className={cn(
-            "press inline-flex h-12 w-full min-w-0 shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-background px-6 text-base font-semibold text-foreground select-none hover:bg-surface disabled:cursor-default disabled:opacity-70",
+            "press inline-flex h-12 w-full min-w-0 shrink-0 items-center justify-center gap-2 glass-button rounded-full px-6 text-base font-semibold text-foreground select-none hover:bg-surface disabled:cursor-default disabled:opacity-70",
             className,
           )}
         >

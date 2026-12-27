@@ -39,8 +39,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-dvh bg-page font-sans text-foreground antialiased">
         {configured ? (
           <>
-            {/* Mobile-first column: fills the screen on phones, centered max-w-md panel on desktop with the soft gray page behind it. */}
-            <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-x-clip bg-background md:border-x md:border-border">
+            {/* Mobile-first dark glass column: fills the screen on phones, centered max-w-md frosted panel on desktop over the ambient dark page. */}
+            <div className="app-frame relative mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-x-clip">
               {children}
             </div>
             <HistoryTracker />

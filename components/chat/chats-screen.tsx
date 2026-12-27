@@ -109,7 +109,7 @@ function ConversationRow({
       }
       className={cn(
         "press flex min-h-[72px] w-full items-center gap-3 border-b border-border/60 px-4 py-3",
-        unread ? "bg-primary/5 hover:bg-primary/10" : "bg-background hover:bg-surface/60",
+        unread ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-surface/50",
       )}
     >
       <Avatar
@@ -469,7 +469,7 @@ export function ChatsScreen({
                   setLoadMoreFailed(false);
                   void loadMore();
                 }}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("feed.retry")}
               </button>
@@ -481,7 +481,7 @@ export function ChatsScreen({
               <button
                 type="button"
                 onClick={() => void loadMore()}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("chats.loadMore")}
               </button>

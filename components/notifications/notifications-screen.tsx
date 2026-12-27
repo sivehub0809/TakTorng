@@ -98,7 +98,7 @@ function NotificationRow({
       data-unread={unread ? "true" : "false"}
       className={cn(
         "press flex w-full items-start gap-3 border-b border-border/60 px-4 py-3 text-left",
-        unread ? "bg-primary/5 hover:bg-primary/10" : "bg-background hover:bg-surface/60",
+        unread ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-surface/50",
       )}
     >
       <Avatar
@@ -505,7 +505,7 @@ export function NotificationsScreen({
                   setLoadMoreFailed(false);
                   void loadMore();
                 }}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("feed.retry")}
               </button>
@@ -517,7 +517,7 @@ export function NotificationsScreen({
               <button
                 type="button"
                 onClick={() => void loadMore()}
-                className="press inline-flex h-11 items-center justify-center rounded-full border border-border px-5 text-sm font-medium text-foreground hover:bg-surface"
+                className="press inline-flex h-11 items-center justify-center glass-pill rounded-full px-5 text-sm font-medium text-foreground hover:bg-surface"
               >
                 {t("notifications.loadMore")}
               </button>

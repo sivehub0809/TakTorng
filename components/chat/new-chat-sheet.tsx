@@ -141,7 +141,7 @@ export function NewChatSheet({ open, onClose, onOpenChat }: NewChatSheetProps) {
           aria-label={t("chats.newChatSearchLabel")}
           autoComplete="off"
           enterKeyHint="search"
-          className="h-12 w-full rounded-full border border-field-border bg-surface pr-12 pl-11 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none"
+          className="glass-field h-12 w-full rounded-full border pr-12 pl-11 text-base text-foreground placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-ring/30 focus:outline-none"
         />
         {query ? (
           <button

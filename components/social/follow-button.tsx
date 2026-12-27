@@ -91,8 +91,8 @@ export function FollowButton({
           "press inline-flex min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-full font-semibold select-none disabled:cursor-default disabled:opacity-70",
           size === "lg" ? "h-12 w-full px-6 text-base" : "h-11 px-4 text-sm",
           following
-            ? "border border-border bg-background text-foreground hover:bg-surface"
-            : "bg-primary text-primary-foreground hover:bg-primary-hover",
+            ? "glass-button text-foreground hover:bg-surface"
+            : "glass-primary text-primary-foreground",
           className,
         )}
       >

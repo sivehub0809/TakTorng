@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 /** Follow-list-shaped skeleton while /u/[username]/following loads. */
 export default function FollowingLoading() {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-background" aria-busy="true">
+    <div className="app-surface flex min-h-dvh flex-1 flex-col" aria-busy="true">
       <ScreenHeader title={t("social.followingTitle")} />
       <span role="status" className="sr-only">
         {t("feed.loadingMore")}

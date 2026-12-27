@@ -20,7 +20,7 @@ export default function PostNotFound() {
         </p>
         <Link
           href="/"
-          className="press mt-6 inline-flex h-12 items-center justify-center rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+          className="press mt-6 inline-flex h-12 items-center justify-center rounded-full glass-primary px-6 text-base font-semibold text-primary-foreground"
         >
           {t("post.backToFeed")}
         </Link>

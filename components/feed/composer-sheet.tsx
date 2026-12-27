@@ -318,7 +318,7 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
           maxLength={POST_BODY_MAX}
           rows={5}
           disabled={submitting}
-          className="w-full resize-none rounded-2xl bg-surface px-4 py-3 text-base leading-relaxed text-foreground placeholder:text-muted disabled:opacity-60"
+          className="glass-field w-full resize-none rounded-2xl border px-4 py-3 text-base leading-relaxed text-foreground placeholder:text-muted disabled:opacity-60"
         />
 
         <input
@@ -346,7 +346,7 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
             type="button"
             onClick={() => photoInputRef.current?.click()}
             disabled={submitting || video !== null || photosFull}
-            className="press inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+            className="press glass-pill inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImageIcon className="h-5 w-5" />
             {t("feed.addPhotos")}
@@ -355,7 +355,7 @@ export function ComposerSheet({ open, me, onClose, onCreated }: ComposerSheetPro
             type="button"
             onClick={() => videoInputRef.current?.click()}
             disabled={submitting || video !== null || photos.length > 0}
-            className="press inline-flex h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+            className="press glass-pill inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
           >
             <VideoIcon className="h-5 w-5" />
             {t("feed.addVideo")}

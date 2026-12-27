@@ -35,10 +35,10 @@ export function ActionButton({
       className={cn(
         "press flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold select-none disabled:cursor-not-allowed disabled:opacity-60",
         variant === "primary"
-          ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+          ? "glass-primary text-primary-foreground hover:brightness-110"
           : variant === "danger"
             ? "bg-danger text-danger-foreground hover:bg-danger/90"
-            : "border border-border bg-background text-foreground hover:bg-surface",
+            : "glass-button text-foreground hover:bg-surface",
         className,
       )}
     >

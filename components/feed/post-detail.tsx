@@ -552,9 +552,9 @@ export function PostDetail({
       aria-labelledby={titleId}
       data-state={state}
       tabIndex={-1}
-      className="screen-slide fixed inset-0 z-40 mx-auto flex h-dvh w-full max-w-md flex-col bg-background text-foreground outline-none"
+      className="screen-slide app-surface fixed inset-0 z-40 mx-auto flex h-dvh w-full max-w-md flex-col text-foreground outline-none"
     >
-      <header className="relative flex h-14 shrink-0 items-center justify-center border-b border-border/60 bg-background/85 px-14 backdrop-blur-xl">
+      <header className="glass-bar relative flex h-14 shrink-0 items-center justify-center border-b px-14">
         <button
           type="button"
           onClick={() => onCloseRef.current()}
@@ -726,7 +726,7 @@ export function PostDetail({
       <form
         onSubmit={submitComment}
         noValidate
-        className="shrink-0 border-t border-border/60 bg-background px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        className="glass-composer shrink-0 border-t px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
       >
         {postError ? (
           <FormMessage tone="error" className="mb-2">
@@ -764,14 +764,14 @@ export function PostDetail({
             maxLength={COMMENT_BODY_MAX}
             rows={1}
             disabled={posting}
-            className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl bg-surface px-4 py-2.5 text-base leading-snug text-foreground placeholder:text-muted focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
+            className="glass-field max-h-28 min-h-11 flex-1 resize-none rounded-2xl border px-4 py-2.5 text-base leading-snug text-foreground placeholder:text-muted focus:ring-2 focus:ring-ring/30 focus:outline-none disabled:opacity-60"
           />
           <button
             type="submit"
             disabled={posting || body.trim().length === 0}
             aria-label={replyTo ? t("comments.sendReply") : t("comments.send")}
             aria-busy={posting || undefined}
-            className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+            className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full glass-primary text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40"
           >
             {posting ? (
               <span

@@ -9,7 +9,7 @@ interface ScreenHeaderProps {
 /** Frosted sticky header with a bold, centered screen title. */
 export function ScreenHeader({ title, left, right }: ScreenHeaderProps) {
   return (
-    <header className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-xl">
+    <header className="glass-bar sticky top-0 z-20 border-b">
       <div className="relative flex h-14 items-center justify-center px-14">
         {left ? (
           <div className="absolute top-1/2 left-1.5 -translate-y-1/2">{left}</div>

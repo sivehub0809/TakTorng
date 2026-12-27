@@ -164,7 +164,7 @@ export function BottomSheet({ open, onClose, title, busy = false, children }: Bo
           aria-labelledby={titleId}
           data-state={state}
           tabIndex={-1}
-          className="sheet-panel pointer-events-auto max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-background px-4 pt-2.5 pb-[calc(1rem_+_env(safe-area-inset-bottom))] text-foreground outline-none"
+          className="sheet-panel glass-sheet pointer-events-auto max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-2.5 pb-[calc(1rem_+_env(safe-area-inset-bottom))] text-foreground outline-none"
         >
           <div aria-hidden="true" className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-border" />
           <div className="relative flex min-h-11 items-center justify-center px-12">

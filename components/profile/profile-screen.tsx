@@ -111,7 +111,7 @@ export function ProfileScreen({
             <button
               type="button"
               onClick={() => setEditOpen(true)}
-              className="press inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-border bg-background px-6 text-base font-semibold text-foreground hover:bg-surface"
+              className="press inline-flex h-12 w-full items-center justify-center gap-2 glass-button rounded-full px-6 text-base font-semibold text-foreground hover:bg-surface"
             >
               <PencilIcon className="h-5 w-5" />
               {t("profile.edit")}

@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 /** Post-screen-shaped skeleton while /p/[id] loads. */
 export default function PostLoading() {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-background" aria-busy="true">
+    <div className="app-surface flex min-h-dvh flex-1 flex-col" aria-busy="true">
       <ScreenHeader title={t("meta.post")} />
       <span role="status" className="sr-only">
         {t("post.loading")}

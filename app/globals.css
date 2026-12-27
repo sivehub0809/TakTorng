@@ -1,34 +1,34 @@
 @import "tailwindcss";
 
 /* ========================================================================== */
-/* Design tokens — light (default)                                            */
+/* Design tokens — dark glass (default for every desktop/device)              */
 /* Components never hardcode colors; they only use these tokens via Tailwind. */
 /* ========================================================================== */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  --background: #ffffff;
-  --surface: #f4f4f5;
-  --page: #f4f4f5;
+  --background: #0b1018;
+  --surface: #141c29;
+  --page: #04060b;
 
-  --foreground: #18181b;
-  --muted: #71717a;
-  --border: #e4e4e7;
-  --field-border: #e4e4e7;
+  --foreground: #eef3fa;
+  --muted: #8f9cb0;
+  --border: #222d3c;
+  --field-border: #2c394c;
 
   --primary: #3390ec;
-  --primary-hover: #2a80d8;
+  --primary-hover: #4aa0f2;
   --primary-foreground: #ffffff;
-  --ring: #3390ec;
+  --ring: #6cb2f7;
 
-  --danger: #dc2626;
-  --danger-foreground: #ffffff;
-  --success: #15803d;
-  --warning: #b45309;
+  --danger: #f87171;
+  --danger-foreground: #450a0a;
+  --success: #4ade80;
+  --warning: #fbbf24;
 
-  --scrim: rgb(9 9 11 / 0.45);
+  --scrim: rgb(1 3 7 / 0.66);
 
-  /* Full-screen media surfaces (photo viewer, video frames) stay dark in both themes. */
+  /* Full-screen media surfaces (photo viewer, video frames) stay dark. */
   --viewer: #09090b;
   --viewer-foreground: #ffffff;
 
@@ -43,45 +43,37 @@
   --avatar-7: #047857;
   --avatar-8: #c2410c;
 
-  --glow-from: #b9d9ff;
-  --glow-to: #ffffff;
+  --glow-from: #1e528f;
+  --glow-to: #0b1018;
+
+  /* Glass surfaces (translucent fills + blur are applied by .glass-* classes). */
+  --glass: rgb(15 22 33 / 0.66);
+  --glass-strong: rgb(11 17 27 / 0.86);
+  --glass-solid: #121a26;
+  --glass-field: rgb(22 31 46 / 0.72);
+  --glass-bubble: rgb(26 36 52 / 0.78);
+  --glass-border: rgb(255 255 255 / 0.09);
+  --glass-highlight: rgb(255 255 255 / 0.07);
+  --glass-active: rgb(255 255 255 / 0.1);
+  --glass-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+  --glass-nav-shadow: 0 -16px 40px rgb(0 0 0 / 0.4);
+  --glass-sheet-shadow: 0 -28px 80px rgb(0 0 0 / 0.55);
+  --frame-shadow: 0 0 90px rgb(0 0 0 / 0.6);
+
+  /* Ambient glows on the page behind / inside the app frame. */
+  --ambient-one: rgb(51 144 236 / 0.2);
+  --ambient-two: rgb(20 184 166 / 0.12);
+  --ambient-three: rgb(99 102 241 / 0.14);
+
+  /* Primary glow + my chat bubble gradient. */
+  --primary-glow: 0 14px 34px rgb(51 144 236 / 0.38);
+  --bubble-mine-from: #3d9af0;
+  --bubble-mine-to: #2a7fd6;
+  --bubble-mine-glow: 0 8px 22px rgb(51 144 236 / 0.2);
 
   --font-stack:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-}
-
-/* ========================================================================== */
-/* Design tokens — dark (follows the operating system)                        */
-/* ========================================================================== */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-
-    --background: #0f131a;
-    --surface: #1a212c;
-    --page: #07090d;
-
-    --foreground: #f4f4f5;
-    --muted: #9ba3b0;
-    --border: #262e3b;
-    --field-border: #2b3442;
-
-    --primary: #3390ec;
-    --primary-hover: #4a9df0;
-    --primary-foreground: #ffffff;
-    --ring: #6cb2f7;
-
-    --danger: #f87171;
-    --danger-foreground: #450a0a;
-    --success: #4ade80;
-    --warning: #fbbf24;
-
-    --scrim: rgb(0 0 0 / 0.6);
-
-    --glow-from: #1e528f;
-    --glow-to: #0f131a;
-  }
 }
 
 /* Expose the tokens as Tailwind utilities: bg-background, text-foreground, … */
@@ -104,6 +96,10 @@
   --color-scrim: var(--scrim);
   --color-viewer: var(--viewer);
   --color-viewer-foreground: var(--viewer-foreground);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-glass-border: var(--glass-border);
+  --color-glass-highlight: var(--glass-highlight);
   --color-avatar-foreground: var(--avatar-foreground);
   --font-sans: var(--font-stack);
 }
@@ -248,6 +244,8 @@
 
 @layer base {
   html {
+    background-color: var(--page);
+    color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -255,10 +253,20 @@
   body {
     min-height: 100dvh;
     background-color: var(--page);
+    background-image:
+      radial-gradient(64rem 44rem at 10% -12%, var(--ambient-one), transparent 62%),
+      radial-gradient(56rem 42rem at 92% 108%, var(--ambient-two), transparent 60%),
+      radial-gradient(42rem 34rem at 84% -10%, var(--ambient-three), transparent 62%);
+    background-attachment: fixed;
     color: var(--foreground);
     font-family: var(--font-stack);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
   }
 
   /* 16px minimum on every field keeps iOS Safari from zooming on focus. */
@@ -284,6 +292,25 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Every clickable control answers a press immediately, even if it does not
+     carry the .press utility: no double-tap delay and a quick 0.97 squeeze. */
+  button,
+  a,
+  [role="button"],
+  label[for] {
+    touch-action: manipulation;
+    transition-property: transform, opacity;
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  button:active:not(:disabled):not([aria-disabled="true"]):not(.welcome-screen),
+  a[href]:active,
+  [role="button"]:active:not([aria-disabled="true"]),
+  label[for]:active {
+    transform: scale(0.97);
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
@@ -292,6 +319,22 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button,
+    a,
+    [role="button"],
+    label[for] {
+      transition: none;
+    }
+
+    button:active:not(:disabled):not([aria-disabled="true"]),
+    a[href]:active,
+    [role="button"]:active:not([aria-disabled="true"]),
+    label[for]:active {
+      transform: none;
+    }
   }
 }
 
@@ -305,6 +348,184 @@
 
   .press:active:not(:disabled):not([aria-disabled="true"]) {
     transform: scale(0.97);
+  }
+
+  /* The centered app column: dark glass frame on desktop, dark ambient surface
+     on every device. Pushed screens use .app-surface so they stay opaque
+     while carrying the same subtle glow. */
+  .app-frame {
+    position: relative;
+    isolation: isolate;
+    background-color: var(--background);
+    background-image:
+      radial-gradient(36rem 26rem at 8% -8%, var(--ambient-one), transparent 62%),
+      radial-gradient(34rem 26rem at 100% 12%, var(--ambient-three), transparent 64%),
+      radial-gradient(38rem 30rem at 50% 108%, var(--ambient-two), transparent 62%);
+  }
+
+  .app-surface {
+    background-color: var(--background);
+    background-image:
+      radial-gradient(30rem 22rem at 8% -6%, var(--ambient-one), transparent 64%),
+      radial-gradient(28rem 22rem at 100% 108%, var(--ambient-two), transparent 62%);
+  }
+
+  @media (min-width: 768px) {
+    /* The blur lives on a pseudo-element behind the content: putting
+       backdrop-filter on .app-frame itself would make it the containing block
+       for every fixed child (nav, sheets, toasts) on desktop. */
+    .app-frame {
+      background-color: transparent;
+      background-image: none;
+      border-left: 1px solid var(--glass-border);
+      border-right: 1px solid var(--glass-border);
+      box-shadow: var(--frame-shadow);
+    }
+
+    .app-frame::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-color: var(--glass);
+      background-image:
+        linear-gradient(180deg, var(--glass-highlight), transparent 16rem),
+        radial-gradient(36rem 26rem at 8% -8%, var(--ambient-one), transparent 62%),
+        radial-gradient(34rem 26rem at 100% 12%, var(--ambient-three), transparent 64%),
+        radial-gradient(38rem 30rem at 50% 108%, var(--ambient-two), transparent 62%);
+      box-shadow: inset 0 1px 0 var(--glass-highlight);
+      -webkit-backdrop-filter: blur(28px) saturate(150%);
+      backdrop-filter: blur(28px) saturate(150%);
+    }
+  }
+
+  /* Frosted bars: headers, bottom nav, composers and sheets. */
+  .glass-bar {
+    border-color: var(--glass-border);
+    background-color: var(--glass-strong);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+  }
+
+  .glass-nav {
+    border-color: var(--glass-border);
+    background-color: var(--glass-strong);
+    box-shadow:
+      var(--glass-nav-shadow),
+      inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
+    backdrop-filter: blur(26px) saturate(160%);
+  }
+
+  .glass-composer {
+    border-color: var(--glass-border);
+    background-color: var(--glass-strong);
+    box-shadow:
+      0 -18px 40px rgb(0 0 0 / 0.28),
+      inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
+    backdrop-filter: blur(26px) saturate(160%);
+  }
+
+  .glass-sheet {
+    border: 1px solid var(--glass-border);
+    border-bottom: 0;
+    background-color: var(--glass-strong);
+    box-shadow:
+      var(--glass-sheet-shadow),
+      inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(30px) saturate(160%);
+  }
+
+  .glass-panel {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-strong);
+    box-shadow:
+      var(--glass-shadow),
+      inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+  }
+
+  .glass-toast {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-solid);
+    color: var(--viewer-foreground);
+    box-shadow:
+      var(--glass-shadow),
+      inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+  }
+
+  .glass-field {
+    border-color: var(--field-border);
+    background-color: var(--glass-field);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .glass-segment {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-highlight);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .glass-segment-active {
+    background-color: var(--glass-active);
+    box-shadow:
+      0 6px 18px rgb(0 0 0 / 0.28),
+      inset 0 1px 0 var(--glass-highlight);
+  }
+
+  .glass-bubble {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-bubble);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .bubble-mine {
+    background-image: linear-gradient(135deg, var(--bubble-mine-from), var(--bubble-mine-to));
+    box-shadow:
+      var(--bubble-mine-glow),
+      inset 0 1px 0 rgb(255 255 255 / 0.2);
+  }
+
+  .glass-fab {
+    background-image: linear-gradient(135deg, var(--bubble-mine-from), var(--bubble-mine-to));
+    box-shadow:
+      var(--primary-glow),
+      inset 0 1px 0 rgb(255 255 255 / 0.26);
+  }
+
+  .glass-primary {
+    background-image: linear-gradient(180deg, var(--bubble-mine-from), var(--bubble-mine-to));
+    box-shadow:
+      var(--primary-glow),
+      inset 0 1px 0 rgb(255 255 255 / 0.22);
+  }
+
+  .glass-button {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-highlight);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  .glass-pill {
+    border: 1px solid var(--glass-border);
+    background-color: var(--glass-highlight);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
   }
 
   /* Soft blue gradient circle behind the logo at the top of the login screen. */

@@ -68,7 +68,7 @@ export function PushedScreen({
     <div
       data-state={closing ? "closing" : "open"}
       className={cn(
-        "screen-slide flex flex-col bg-background",
+        "screen-slide app-surface flex flex-col",
         // A fixed-height pushed screen must not be a flex-grow item: flex-basis
         // 0 would override h-dvh in a min-h-dvh parent, letting the document
         // grow and breaking the internal scroll region. `overflow-clip` (not
@@ -81,7 +81,7 @@ export function PushedScreen({
       {header ? (
         header({ goBack })
       ) : (
-        <header className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-xl">
+        <header className="glass-bar sticky top-0 z-20 border-b">
           <div className="relative flex h-14 items-center justify-center px-14">
             <button
               type="button"

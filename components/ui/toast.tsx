@@ -19,7 +19,7 @@ export function Toast({ message, onDismiss, duration = 4000 }: ToastProps) {
     <div className="pointer-events-none fixed bottom-[calc(88px_+_env(safe-area-inset-bottom))] left-1/2 z-[60] w-full max-w-md -translate-x-1/2 px-4">
       <div
         role="alert"
-        className="toast-in rounded-2xl bg-foreground px-4 py-3 text-center text-sm font-medium text-background"
+        className="toast-in glass-toast rounded-2xl px-4 py-3 text-center text-sm font-medium"
       >
         {message}
       </div>

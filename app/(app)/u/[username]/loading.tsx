@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 /** Profile-shaped skeleton while /u/[username] loads. */
 export default function UserProfileLoading() {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-background" aria-busy="true">
+    <div className="app-surface flex min-h-dvh flex-1 flex-col" aria-busy="true">
       <ScreenHeader title={t("meta.profile")} />
       <span role="status" className="sr-only">
         {t("feed.loadingMore")}
