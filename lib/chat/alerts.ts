@@ -1,9 +1,14 @@
 /** Browser notification helpers for live chat alerts (foreground / open-tab). */
 
-const SERVICE_WORKER_PATH = "/sw.js";
-const ICON_PATH = "/logo.svg";
+import {
+  getActiveServiceWorkerRegistration,
+  getNotificationPermission,
+  pushSupported,
+  registerServiceWorker,
+} from "@/lib/push/client";
 
-let serviceWorkerPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+const ICON_PATH = "/icons/icon-192.png";
+const BADGE_PATH = "/icons/badge-72.png";
 
 export type ChatAlertPermission = NotificationPermission | "unsupported";
 
@@ -15,61 +20,21 @@ export function chatAlertsSupported(): boolean {
 /** Current browser notification permission, or "unsupported". */
 export function getChatAlertPermission(): ChatAlertPermission {
   if (!chatAlertsSupported()) return "unsupported";
-  try {
-    return Notification.permission;
-  } catch {
-    return "unsupported";
-  }
+  return getNotificationPermission();
 }
 
 /**
- * Register the tiny notification-click service worker once. Browsers without
- * service workers (or insecure contexts) resolve to null; callers fall back to
- * a page-level Notification.
+ * Register the notification-click service worker once. Shared with Web Push
+ * so the same worker handles foreground and device notifications.
  */
 export function registerChatServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
-    return Promise.resolve(null);
-  }
-  if (!serviceWorkerPromise) {
-    serviceWorkerPromise = navigator.serviceWorker
-      .register(SERVICE_WORKER_PATH, { scope: "/" })
-      .catch(() => {
-        // Allow a later alert to retry a transient registration failure.
-        serviceWorkerPromise = null;
-        return null;
-      });
-  }
-  return serviceWorkerPromise;
+  return registerServiceWorker();
 }
 
 /**
- * Resolve a registration that already has an active worker. A freshly
- * registered worker is still installing/activating for a moment, and
- * showNotification() rejects with "No active registration available" until it
- * activates (on Android Chrome the page-level Notification constructor is not
- * available as a fallback, so the first alert would otherwise be lost).
- */
-async function getActiveChatRegistration(): Promise<ServiceWorkerRegistration | null> {
-  const registration = await registerChatServiceWorker();
-  if (!registration) return null;
-  if (registration.active) return registration;
-  try {
-    const active = await Promise.race([
-      navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2000)),
-    ]);
-    if (active) return active;
-    return registration.active ? registration : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Ask the browser for notification permission from a user gesture, then
- * register the click handler service worker. Resolves to the resulting
- * permission (or "unsupported").
+ * Ask the browser for notification permission from a user gesture.
+ * (The notification button now owns the full Web Push permission + subscribe
+ * flow; this helper remains for foreground alerts and compatibility.)
  */
 export async function requestChatAlerts(): Promise<ChatAlertPermission> {
   if (!chatAlertsSupported()) return "unsupported";
@@ -82,7 +47,7 @@ export async function requestChatAlerts(): Promise<ChatAlertPermission> {
   }
 }
 
-interface ChatNotificationInput {
+export interface ChatNotificationInput {
   conversationId: string;
   messageId: string;
   title: string;
@@ -91,27 +56,49 @@ interface ChatNotificationInput {
   url: string;
 }
 
+async function alreadyNotified(
+  registration: ServiceWorkerRegistration,
+  tag: string,
+  messageId: string,
+): Promise<boolean> {
+  try {
+    if (typeof registration.getNotifications !== "function") return false;
+    const existing = await registration.getNotifications({ tag });
+    return existing.some((notification) => {
+      const data = notification.data as { messageId?: unknown } | null | undefined;
+      return Boolean(data && data.messageId === messageId);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Show one browser notification when permission has already been granted.
  * Uses the service worker registration where available (required on Android
- * Chrome) and falls back to the Notification constructor. Never throws: alerts
- * are best-effort and must not interrupt the chat UI.
+ * Chrome) and falls back to the Notification constructor. A device push for
+ * the same message may arrive at the same moment: both paths use the same tag
+ * and message id, and whichever runs second sees the first and skips it.
+ * Never throws: alerts are best-effort and must not interrupt the chat UI.
  */
 export async function showChatBrowserNotification(input: ChatNotificationInput): Promise<void> {
-  if (getChatAlertPermission() !== "granted") return;
+  if (!chatAlertsSupported() || Notification.permission !== "granted") return;
 
+  const tag = `chat-${input.conversationId}`;
+  const data = { url: input.url, messageId: input.messageId };
   const options: NotificationOptions & { renotify?: boolean } = {
     body: input.body,
     icon: ICON_PATH,
-    badge: ICON_PATH,
-    tag: `chat-${input.conversationId}`,
+    badge: BADGE_PATH,
+    tag,
     renotify: true,
-    data: { url: input.url },
+    data,
   };
 
   try {
-    const registration = await getActiveChatRegistration();
+    const registration = await getActiveServiceWorkerRegistration();
     if (registration) {
+      if (await alreadyNotified(registration, tag, input.messageId)) return;
       await registration.showNotification(input.title, options);
       return;
     }
@@ -134,3 +121,6 @@ export async function showChatBrowserNotification(input: ChatNotificationInput):
     // Some browsers require a service worker and reject the constructor.
   }
 }
+
+/** Re-exported so callers can check secure-context + Push API support. */
+export { pushSupported };

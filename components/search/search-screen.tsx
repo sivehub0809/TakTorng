@@ -18,6 +18,7 @@ import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
 import { ShareSheet } from "@/components/feed/share-sheet";
+import { NotificationButton } from "@/components/push/notification-button";
 import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { SearchIcon, UsersIcon, XIcon } from "@/components/ui/icons";
@@ -409,8 +410,8 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
   const showInitial = debouncedQuery === "";
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
-      <ScreenHeader title={t("nav.search")} />
+    <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
+      <ScreenHeader title={t("nav.search")} right={<NotificationButton />} />
 
       <div className="glass-bar sticky top-14 z-10 border-b px-4 pt-3 pb-3">
         <div className="relative">

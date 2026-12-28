@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { ScreenHeader } from "@/components/app/screen-header";
 import { ProfileScreen } from "@/components/profile/profile-screen";
+import { NotificationButton } from "@/components/push/notification-button";
 import { fetchUserPostsPage } from "@/lib/feed/query";
 import type { FeedPost, FeedProfile } from "@/lib/feed/types";
 import { fetchProfileStats } from "@/lib/social/query";
@@ -80,8 +81,8 @@ export default async function ProfilePage() {
   }
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
-      <ScreenHeader title={t("nav.profile")} />
+    <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
+      <ScreenHeader title={t("nav.profile")} right={<NotificationButton />} />
       <ProfileScreen
         profile={me}
         viewer={me}

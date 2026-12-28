@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 export default function SearchLoading() {
   return (
     <main
-      className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]"
+      className="flex flex-1 flex-col pb-[calc(6rem_+env(safe-area-inset-bottom))]"
       aria-busy="true"
     >
       <ScreenHeader title={t("nav.search")} />

@@ -349,7 +349,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   const isEmpty = posts.length === 0;
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(10rem_+_env(safe-area-inset-bottom))]">
+    <main className="flex flex-1 flex-col pb-[calc(10.5rem_+_env(safe-area-inset-bottom))]">
       <FeedHeader me={me} scope={scope} onScopeChange={(next) => void switchScope(next)} />
 
       {newPostCount > 0 ? (
@@ -505,7 +505,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       )}
 
       {/* Floating "+" composer button (56px, springy press) */}
-      <div className="pointer-events-none fixed bottom-[calc(76px_+_env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-end px-4">
+      <div className="pointer-events-none fixed bottom-[calc(5.5rem_+_env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-end px-4">
         <button
           type="button"
           onClick={() => setComposerOpen(true)}
@@ -532,7 +532,9 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
       />
       <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
-      {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
+      {toast ? (
+        <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} aboveFab />
+      ) : null}
     </main>
   );
 }

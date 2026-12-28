@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { useNotifications } from "@/components/notifications/notifications-provider";
+import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
-import { BellIcon } from "@/components/ui/icons";
+import { BellIcon, CheckIcon } from "@/components/ui/icons";
 import { Toast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { formatPostTime } from "@/lib/feed/time";
@@ -407,29 +408,45 @@ export function NotificationsScreen({
   const showMarkAll = hasUnread || markingAll;
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(5rem_+env(safe-area-inset-bottom))]">
+    <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
       <ScreenHeader
         title={t("nav.notifications")}
         right={
-          showMarkAll ? (
-            <button
-              type="button"
-              onClick={() => void handleMarkAllRead()}
-              disabled={markingAll}
-              aria-busy={markingAll || undefined}
-              className="press inline-flex h-11 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold text-primary hover:bg-surface disabled:cursor-default disabled:opacity-60 max-[340px]:px-1"
-            >
-              {markingAll ? (
-                <span
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:hidden"
-                />
-              ) : null}
-              {markingAll
-                ? t("notifications.markingAllRead")
-                : t("notifications.markAllRead")}
-            </button>
-          ) : undefined
+          <div className="flex items-center gap-0.5">
+            {showMarkAll ? (
+              <button
+                type="button"
+                onClick={() => void handleMarkAllRead()}
+                disabled={markingAll}
+                aria-label={
+                  markingAll
+                    ? t("notifications.markingAllRead")
+                    : t("notifications.markAllRead")
+                }
+                aria-busy={markingAll || undefined}
+                className="press inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] font-semibold text-primary hover:bg-surface disabled:cursor-default disabled:opacity-60"
+              >
+                {markingAll ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:hidden"
+                  />
+                ) : (
+                  <CheckIcon
+                    aria-hidden="true"
+                    className="h-5 w-5 min-[430px]:hidden"
+                    strokeWidth={2.2}
+                  />
+                )}
+                <span className="hidden min-[430px]:inline">
+                  {markingAll
+                    ? t("notifications.markingAllRead")
+                    : t("notifications.markAllRead")}
+                </span>
+              </button>
+            ) : null}
+            <NotificationButton />
+          </div>
         }
       />
 

@@ -8,14 +8,9 @@ import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { useChats } from "@/components/chat/chats-provider";
 import { NewChatSheet } from "@/components/chat/new-chat-sheet";
+import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
-import { ChatIcon, BellIcon, PencilIcon } from "@/components/ui/icons";
-import { Toast } from "@/components/ui/toast";
-import {
-  getChatAlertPermission,
-  requestChatAlerts,
-  type ChatAlertPermission,
-} from "@/lib/chat/alerts";
+import { ChatIcon, PencilIcon } from "@/components/ui/icons";
 import { messagePreviewText } from "@/lib/chat/messages";
 import { fetchConversationsPage } from "@/lib/chat/query";
 import type { ConversationSummary } from "@/lib/chat/types";
@@ -199,11 +194,6 @@ export function ChatsScreen({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [now, setNow] = useState(() => initialNow);
-  const [alertPermission, setAlertPermission] = useState<ChatAlertPermission | "loading">(
-    "loading",
-  );
-  const [enablingAlerts, setEnablingAlerts] = useState(false);
-  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
 
   const mountedRef = useRef(true);
   const syncingRef = useRef(false);
@@ -223,41 +213,6 @@ export function ChatsScreen({
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  // Read notification permission after mount (SSR has no Notification API).
-  useEffect(() => {
-    setAlertPermission(getChatAlertPermission());
-  }, []);
-
-  const dismissToast = useCallback(() => setToast(null), []);
-
-  async function handleEnableAlerts() {
-    if (enablingAlerts) return;
-    setEnablingAlerts(true);
-    try {
-      const result = await requestChatAlerts();
-      setAlertPermission(result);
-      if (!mountedRef.current) return;
-      setToast({
-        id: Date.now(),
-        message:
-          result === "granted"
-            ? t("chats.alertsOn")
-            : result === "denied"
-              ? t("chats.alertsDenied")
-              : t("chats.alertsUnsupported"),
-      });
-    } catch {
-      if (mountedRef.current) {
-        setToast({ id: Date.now(), message: t("chats.alertsUnsupported") });
-      }
-    } finally {
-      if (mountedRef.current) setEnablingAlerts(false);
-    }
-  }
-
-  const showAlertsButton =
-    alertPermission === "default" || alertPermission === "denied";
 
   // Silently refresh the newest page and merge it into whatever is on screen
   // (the router may restore this screen from cached history, and events were
@@ -366,31 +321,11 @@ export function ChatsScreen({
   const showEnd = !hasMore && !loadingMore && !loadMoreFailed;
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(5rem_+env(safe-area-inset-bottom))]">
+    <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
       <ScreenHeader
         title={t("nav.chats")}
         right={
           <div className="flex items-center gap-0.5">
-            {showAlertsButton ? (
-              <button
-                type="button"
-                onClick={() => void handleEnableAlerts()}
-                disabled={enablingAlerts}
-                aria-label={t("chats.enableAlerts")}
-                aria-busy={enablingAlerts || undefined}
-                data-enable-alerts="true"
-                className="press flex h-11 w-11 items-center justify-center rounded-full text-foreground hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {enablingAlerts ? (
-                  <span
-                    aria-hidden="true"
-                    className="h-5 w-5 animate-spin rounded-full border-2 border-muted border-t-transparent motion-reduce:hidden"
-                  />
-                ) : (
-                  <BellIcon className="h-5 w-5" />
-                )}
-              </button>
-            ) : null}
             <button
               type="button"
               onClick={() => setNewChatOpen(true)}
@@ -400,6 +335,7 @@ export function ChatsScreen({
             >
               <PencilIcon className="h-5 w-5" />
             </button>
+            <NotificationButton />
           </div>
         }
       />
@@ -518,9 +454,6 @@ export function ChatsScreen({
         }}
       />
 
-      {toast ? (
-        <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} />
-      ) : null}
     </main>
   );
 }

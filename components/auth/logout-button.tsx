@@ -8,6 +8,7 @@ import { FormMessage } from "@/components/ui/form-message";
 import { signOutAction } from "@/lib/auth/actions";
 import type { SignOutResult } from "@/lib/auth/types";
 import { t, type MessageKey } from "@/lib/i18n";
+import { releasePushSubscription } from "@/lib/push/client";
 
 export function LogoutButton() {
   const router = useRouter();
@@ -19,6 +20,17 @@ export function LogoutButton() {
     setFormError(null);
 
     startTransition(async () => {
+      // Best-effort: stop push notifications for this account on this device
+      // before clearing the session cookies, without blocking logout for long.
+      try {
+        await Promise.race([
+          releasePushSubscription().catch(() => false),
+          new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 1500)),
+        ]);
+      } catch {
+        // Logout still proceeds even if push cleanup fails.
+      }
+
       let result: SignOutResult;
       try {
         result = await signOutAction();

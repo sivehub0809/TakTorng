@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ChatAlertHost } from "@/components/chat/chat-alert-host";
 import { ChatsProvider } from "@/components/chat/chats-provider";
 import { NotificationsProvider } from "@/components/notifications/notifications-provider";
+import { PushProvider } from "@/components/push/push-provider";
 import { fetchUnreadMessageCount } from "@/lib/chat/query";
 import { fetchUnreadNotificationCount } from "@/lib/notifications/query";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -49,8 +50,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <NotificationsProvider userId={userId} initialUnreadCount={initialUnreadCount}>
       <ChatsProvider userId={userId} initialUnreadCount={initialChatUnreadCount}>
-        {children}
-        <ChatAlertHost userId={userId} initialSinceIso={renderedAt} />
+        <PushProvider userId={userId}>
+          {children}
+          <ChatAlertHost userId={userId} initialSinceIso={renderedAt} />
+        </PushProvider>
       </ChatsProvider>
     </NotificationsProvider>
   );

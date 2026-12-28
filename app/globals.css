@@ -56,7 +56,11 @@
   --glass-highlight: rgb(255 255 255 / 0.07);
   --glass-active: rgb(255 255 255 / 0.1);
   --glass-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
-  --glass-nav-shadow: 0 -16px 40px rgb(0 0 0 / 0.4);
+  --glass-nav: rgb(15 22 33 / 0.72);
+  --glass-nav-solid: #121a26;
+  --glass-nav-border: rgb(255 255 255 / 0.11);
+  --glass-nav-shadow: 0 12px 36px rgb(0 0 0 / 0.48), 0 2px 10px rgb(0 0 0 / 0.32);
+  --nav-bubble-shadow: 0 8px 20px rgb(51 144 236 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.22);
   --glass-sheet-shadow: 0 -28px 80px rgb(0 0 0 / 0.55);
   --frame-shadow: 0 0 90px rgb(0 0 0 / 0.6);
 
@@ -410,13 +414,56 @@
   }
 
   .glass-nav {
-    border-color: var(--glass-border);
-    background-color: var(--glass-strong);
+    border-color: var(--glass-nav-border);
+    background-color: var(--glass-nav);
     box-shadow:
       var(--glass-nav-shadow),
       inset 0 1px 0 var(--glass-highlight);
     -webkit-backdrop-filter: blur(26px) saturate(160%);
     backdrop-filter: blur(26px) saturate(160%);
+  }
+
+  /* Floating bottom navigation: the pill hides on scroll down and returns on
+     scroll up by animating transform and opacity only. */
+  .nav-shell {
+    transition-property: transform, opacity;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    will-change: transform, opacity;
+  }
+
+  .nav-shell[data-hidden="true"] {
+    transform: translateY(calc(100% + 1.25rem));
+    opacity: 0;
+  }
+
+  .nav-pill {
+    overflow: visible;
+    isolation: isolate;
+  }
+
+  .nav-bubble {
+    background-color: var(--primary);
+    box-shadow: var(--nav-bubble-shadow);
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+    will-change: transform;
+  }
+
+  .nav-bubble[data-dragging="true"] {
+    transition: none;
+  }
+
+  /* Rounded focus ring that follows the pill tab shape (no square outline). */
+  .nav-tab:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--ring);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass-nav {
+      background-color: var(--glass-nav-solid);
+    }
   }
 
   .glass-composer {
@@ -633,7 +680,9 @@
     .spring-press,
     .splash-fade,
     .strength-bar,
-    .viewer-track {
+    .viewer-track,
+    .nav-shell,
+    .nav-bubble {
       transition: none;
     }
 

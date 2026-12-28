@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Avatar } from "@/components/app/avatar";
 import { Logo } from "@/components/logo";
+import { NotificationButton } from "@/components/push/notification-button";
 import { cn } from "@/lib/cn";
 import type { FeedUser } from "@/lib/feed/types";
 import { t } from "@/lib/i18n";
@@ -47,6 +48,10 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
           <span className="truncate text-lg font-bold tracking-tight text-foreground">
             {t("app.name")}
           </span>
+        </div>
+
+        <div className="absolute top-1/2 right-1.5 -translate-y-1/2">
+          <NotificationButton />
         </div>
       </div>
 

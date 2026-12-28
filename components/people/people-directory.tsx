@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { ChatEntryButton } from "@/components/chat/chat-entry-button";
+import { NotificationButton } from "@/components/push/notification-button";
 import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { ChevronRightIcon, UsersIcon } from "@/components/ui/icons";
@@ -95,8 +96,8 @@ export function PeopleDirectory({
   const isEmpty = profiles.length === 0;
 
   return (
-    <main className="flex flex-1 flex-col pb-[calc(5rem_+_env(safe-area-inset-bottom))]">
-      <ScreenHeader title={t("nav.people")} />
+    <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
+      <ScreenHeader title={t("nav.people")} right={<NotificationButton />} />
 
       {failed && isEmpty ? (
         retrying ? (

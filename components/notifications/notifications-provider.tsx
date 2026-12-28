@@ -108,6 +108,16 @@ export function NotificationsProvider({
     const supabase = createClient();
     const topic = `notifications-${userId}-${instanceRef.current}`;
 
+    const notifyListeners = () => {
+      for (const listener of listenersRef.current) {
+        try {
+          listener();
+        } catch {
+          // One failing listener must not stop the others.
+        }
+      }
+    };
+
     const scheduleReconcile = () => {
       if (reconcileTimer !== null) window.clearTimeout(reconcileTimer);
       reconcileTimer = window.setTimeout(() => {
@@ -144,13 +154,7 @@ export function NotificationsProvider({
             // Confirm the exact count shortly after, so duplicate or missed
             // deliveries can never leave the badge out of sync with the DB.
             scheduleReconcile();
-            for (const listener of listenersRef.current) {
-              try {
-                listener();
-              } catch {
-                // One failing listener must not stop the others.
-              }
-            }
+            notifyListeners();
           },
         )
         .on(
@@ -161,7 +165,13 @@ export function NotificationsProvider({
             void refreshUnread();
           },
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (cancelled || status !== "SUBSCRIBED") return;
+          // Catch notifications inserted between the server render and the
+          // Realtime channel (re)joining, or while the connection was down.
+          void refreshUnread();
+          notifyListeners();
+        });
     })();
 
     return () => {
@@ -179,9 +189,22 @@ export function NotificationsProvider({
     };
   }, []);
 
+  const setUnreadCountOptimistic = useCallback<Dispatch<SetStateAction<number>>>((action) => {
+    // A local optimistic change (mark one / mark all read) must win over any
+    // exact-count refresh that started earlier and would otherwise restore
+    // the stale badge number when it resolves.
+    sequenceRef.current += 1;
+    setUnreadCount(action);
+  }, []);
+
   const value = useMemo<NotificationsContextValue>(
-    () => ({ unreadCount, setUnreadCount, refreshUnread, subscribeNew }),
-    [refreshUnread, subscribeNew, unreadCount],
+    () => ({
+      unreadCount,
+      setUnreadCount: setUnreadCountOptimistic,
+      refreshUnread,
+      subscribeNew,
+    }),
+    [refreshUnread, setUnreadCountOptimistic, subscribeNew, unreadCount],
   );
 
   return (

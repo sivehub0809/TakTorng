@@ -120,6 +120,18 @@ export function BellIcon(props: IconProps) {
   );
 }
 
+export function BellOffIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M6.2 10a5.8 5.8 0 0 1 8.6-5" />
+      <path d="M17.8 10.4c0 3.7 1.4 5 2 5.6H8.2" />
+      <path d="M4.2 16c.6-.6 2-1.9 2-5.8c0-.6.1-1.2.2-1.8" />
+      <path d="M9.7 19a2.5 2.5 0 0 0 4.6 0" />
+      <path d="M3.5 3.5l17 17" />
+    </svg>
+  );
+}
+
 export function HeartIcon(props: IconProps) {
   return (
     <svg {...baseProps} {...props}>
