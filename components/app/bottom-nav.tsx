@@ -311,14 +311,12 @@ export function BottomNav() {
                 : 0;
           const hasUnread = Boolean(badge) && unread > 0;
           const badgeText = unread > 99 ? "99+" : String(unread);
-          const ariaLabel = !badge
-            ? undefined
-            : hasUnread
-              ? t(
-                  badge === "chats" ? "nav.chatsUnreadAria" : "nav.notificationsUnreadAria",
-                  { count: unread },
-                )
-              : t(label);
+          const ariaLabel = hasUnread
+            ? t(
+                badge === "chats" ? "nav.chatsUnreadAria" : "nav.notificationsUnreadAria",
+                { count: unread },
+              )
+            : t(label);
           return (
             <Link
               key={href}
@@ -328,12 +326,12 @@ export function BottomNav() {
               aria-current={active ? "page" : undefined}
               aria-label={ariaLabel}
               className={cn(
-                "nav-tab press relative z-10 flex min-h-[52px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold",
+                "nav-tab press relative z-10 flex min-h-[48px] min-w-0 items-center justify-center rounded-full",
                 active ? "text-primary-foreground" : "text-muted",
               )}
             >
               <span className="relative flex h-6 w-6 items-center justify-center">
-                <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.1 : 1.8} />
+                <Icon className="h-[23px] w-[23px]" strokeWidth={active ? 2.1 : 1.8} />
                 {hasUnread ? (
                   <span
                     data-unread-badge={badge}
@@ -351,7 +349,6 @@ export function BottomNav() {
                   </span>
                 ) : null}
               </span>
-              <span className="max-w-full truncate px-0.5 leading-none">{t(label)}</span>
             </Link>
           );
         })}

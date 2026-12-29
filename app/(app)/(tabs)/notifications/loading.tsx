@@ -1,4 +1,5 @@
 import { ScreenHeader } from "@/components/app/screen-header";
+import { NotificationButton } from "@/components/push/notification-button";
 import { t } from "@/lib/i18n";
 
 /** Notification-shaped skeleton while the inbox tab loads. */
@@ -8,7 +9,7 @@ export default function NotificationsLoading() {
       className="flex flex-1 flex-col pb-[calc(6rem_+env(safe-area-inset-bottom))]"
       aria-busy="true"
     >
-      <ScreenHeader title={t("nav.notifications")} />
+      <ScreenHeader title={t("nav.notifications")} right={<NotificationButton />} />
       <span role="status" className="sr-only">
         {t("notifications.loading")}
       </span>

@@ -1,11 +1,12 @@
 import { ScreenHeader } from "@/components/app/screen-header";
+import { NotificationButton } from "@/components/push/notification-button";
 import { t } from "@/lib/i18n";
 
 /** People-shaped skeleton while the directory loads. */
 export default function PeopleLoading() {
   return (
     <main className="flex flex-1 flex-col pb-[calc(6rem_+env(safe-area-inset-bottom))]" aria-busy="true">
-      <ScreenHeader title={t("nav.people")} />
+      <ScreenHeader title={t("nav.people")} right={<NotificationButton />} />
       <span role="status" className="sr-only">
         {t("feed.loadingMore")}
       </span>

@@ -1,5 +1,6 @@
 import { ScreenHeader } from "@/components/app/screen-header";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { NotificationButton } from "@/components/push/notification-button";
 import { t } from "@/lib/i18n";
 
 /** Profile-shaped skeleton while the profile tab loads. */
@@ -9,7 +10,7 @@ export default function ProfileLoading() {
       className="flex flex-1 flex-col pb-[calc(6rem_+env(safe-area-inset-bottom))]"
       aria-busy="true"
     >
-      <ScreenHeader title={t("nav.profile")} />
+      <ScreenHeader title={t("nav.profile")} right={<NotificationButton />} />
       <span role="status" className="sr-only">
         {t("feed.loadingMore")}
       </span>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { ConfigMissing } from "@/components/config-missing";
 import { HistoryTracker } from "@/components/app/history-tracker";
+import { PwaRegister } from "@/components/push/pwa-register";
 import { Splash } from "@/components/splash";
 import { t } from "@/lib/i18n";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               {children}
             </div>
             <HistoryTracker />
+            <PwaRegister />
             <Splash />
           </>
         ) : (
