@@ -350,6 +350,7 @@ export function ChatThreadScreen({
 
   const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
+  const [locationPending, setLocationPending] = useState(false);
   const [replyTargetKey, setReplyTargetKey] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -1506,6 +1507,77 @@ export function ChatThreadScreen({
     input?.click();
   }
 
+  // Location share: ask the browser for the current position, then send a
+  // plain-text message with a map link (ChatRichText already linkifies it), so
+  // no new message kind or schema change is needed.
+  function sendLocationMessage(latitude: number, longitude: number) {
+    const lat = latitude.toFixed(5);
+    const lng = longitude.toFixed(5);
+    const text = t("chat.locationMessage", { lat, lng });
+    const clientId = crypto.randomUUID();
+    const key = `c:${clientId}`;
+    const replyFields = buildReplyFields(replyTarget, meId, name);
+    const optimistic: LocalMessage = {
+      key,
+      id: null,
+      conversation_id: conversationId,
+      sender_id: meId,
+      seq: null,
+      kind: "text",
+      body: text,
+      client_id: clientId,
+      media_path: null,
+      media_mime: null,
+      media_duration_ms: null,
+      media_width: null,
+      media_height: null,
+      ...replyFields,
+      edited_at: null,
+      deleted_at: null,
+      created_at: new Date().toISOString(),
+      reactions: [],
+      status: "pending",
+      local_order: ++localOrderRef.current,
+    };
+
+    setComposerError(null);
+    setReplyTargetKey(null);
+    stopTyping();
+    setShowNewPill(false);
+    scrollAfterRenderRef.current = "bottom";
+    setMessages((prev) => sortLocalMessages([...prev, optimistic]));
+    void deliverMessage(optimistic);
+    focusComposer();
+  }
+
+  function handlePickLocation() {
+    setAttachmentOpen(false);
+    if (locationPending) return;
+    setComposerError(null);
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setComposerError(t("chat.locationUnsupported"));
+      return;
+    }
+
+    setLocationPending(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!mountedRef.current) return;
+        setLocationPending(false);
+        sendLocationMessage(position.coords.latitude, position.coords.longitude);
+      },
+      (error) => {
+        if (!mountedRef.current) return;
+        setLocationPending(false);
+        if (error.code === 1) setComposerError(t("chat.locationDenied"));
+        else if (error.code === 3) setComposerError(t("chat.locationTimeout"));
+        else setComposerError(t("chat.locationUnavailable"));
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
+    );
+  }
+
   function applyPickedFile(file: File, expected: "image" | "video") {
     const validation = validateMediaFile(file, expected);
     if (!validation.ok) {
@@ -2207,6 +2279,7 @@ export function ChatThreadScreen({
                   <img
                     src={pendingMedia.url}
                     alt={t("chat.attachedPhoto")}
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -2236,6 +2309,20 @@ export function ChatThreadScreen({
               >
                 <XIcon className="h-5 w-5" />
               </button>
+            </div>
+          ) : null}
+
+          {locationPending ? (
+            <div
+              role="status"
+              data-location-pending="true"
+              className="mb-2 flex min-h-12 items-center gap-2 rounded-2xl bg-surface px-3 py-2 text-sm font-medium text-muted"
+            >
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:hidden"
+              />
+              {t("chat.locationLoading")}
             </div>
           ) : null}
 
@@ -2284,7 +2371,7 @@ export function ChatThreadScreen({
               <button
                 type="button"
                 onClick={() => setAttachmentOpen(true)}
-                disabled={editTarget !== null || pendingMedia !== null || savingEdit}
+                disabled={editTarget !== null || pendingMedia !== null || savingEdit || locationPending}
                 aria-label={t("chat.attach")}
                 data-attach-button="true"
                 className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
@@ -2361,6 +2448,7 @@ export function ChatThreadScreen({
         open={attachmentOpen}
         onClose={() => setAttachmentOpen(false)}
         onPick={handlePickAttachment}
+        onPickLocation={handlePickLocation}
       />
 
       <MessageActionSheet

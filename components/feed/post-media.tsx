@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { PhotoViewer } from "@/components/feed/photo-viewer";
 import { cn } from "@/lib/cn";
@@ -31,7 +31,7 @@ function tileClasses(count: number, index: number): string {
  * Renders a post's attachments: up to 5 photos in a tappable grid that opens
  * the full-screen viewer at the tapped photo, or one inline video player.
  */
-export function PostMedia({ media, authorName }: PostMediaProps) {
+export const PostMedia = memo(function PostMedia({ media, authorName }: PostMediaProps) {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const video = media.find((item) => item.kind === "video") ?? null;
@@ -111,4 +111,4 @@ export function PostMedia({ media, authorName }: PostMediaProps) {
       ) : null}
     </>
   );
-}
+});

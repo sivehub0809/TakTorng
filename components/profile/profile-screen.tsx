@@ -9,8 +9,10 @@ import { LogoutButton } from "@/components/auth/logout-button";
 import { ChatEntryButton } from "@/components/chat/chat-entry-button";
 import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
 import { ProfilePosts } from "@/components/profile/profile-posts";
+import { ProfileReposts } from "@/components/profile/profile-reposts";
 import { FollowButton } from "@/components/social/follow-button";
 import { PencilIcon } from "@/components/ui/icons";
+import { cn } from "@/lib/cn";
 import type { FeedPost, FeedProfile, FeedUser } from "@/lib/feed/types";
 import type { SocialStats } from "@/lib/social/types";
 import { t } from "@/lib/i18n";
@@ -26,9 +28,13 @@ interface ProfileScreenProps {
   editable?: boolean;
 }
 
+type ProfileTab = "posts" | "reposts";
+
 /**
  * Profile header (avatar, name, @username, counts, bio, actions) followed by
- * the author's posts. On my own profile the edit sheet updates the header live
+ * Posts and Reposts tabs. Switching tabs slides the incoming pane from the
+ * matching side (Posts from the left, Reposts from the right) and animates
+ * the tab bubble. On my own profile the edit sheet updates the header live
  * and refreshes the server data; on other profiles a Follow button updates the
  * follower count optimistically.
  */
@@ -45,6 +51,8 @@ export function ProfileScreen({
   const [profile, setProfile] = useState<FeedProfile>(initialProfile);
   const [stats, setStats] = useState<SocialStats>(initialStats);
   const [editOpen, setEditOpen] = useState(false);
+  const [tab, setTab] = useState<ProfileTab>("posts");
+  const [direction, setDirection] = useState<"left" | "right" | null>(null);
 
   const isSelf = viewer.id === profile.id;
   const me: FeedUser = isSelf
@@ -59,9 +67,21 @@ export function ProfileScreen({
   const name = profile.display_name || profile.username;
   const encodedUsername = encodeURIComponent(profile.username);
 
+  function selectTab(next: ProfileTab) {
+    if (next === tab) return;
+    // Reposts sits to the right of Posts, so moving to it slides right-to-left.
+    setDirection(next === "reposts" ? "right" : "left");
+    setTab(next);
+  }
+
+  const tabs: { value: ProfileTab; label: string }[] = [
+    { value: "posts", label: t("profile.tabPosts") },
+    { value: "reposts", label: t("profile.tabReposts") },
+  ];
+
   return (
     <div className="flex flex-1 flex-col pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-      <section className="flex flex-col items-center px-6 pt-6 pb-5 text-center">
+      <section className="flex flex-col items-center px-6 pt-6 pb-4 text-center">
         <Avatar
           username={profile.username}
           displayName={name}
@@ -151,13 +171,61 @@ export function ProfileScreen({
       </section>
 
       <div className="flex flex-1 flex-col border-t border-border/60">
-        <ProfilePosts
-          author={profile}
-          me={me}
-          initialPosts={initialPosts}
-          initialHasMore={initialHasMore}
-          initialFailed={initialFailed}
-        />
+        <div className="px-4 pt-3 pb-2">
+          <div
+            role="tablist"
+            aria-label={t("profile.tabsLabel")}
+            className="glass-segment relative grid grid-cols-2 rounded-full p-1"
+          >
+            <span
+              aria-hidden="true"
+              data-profile-tab-bubble="true"
+              className="profile-tab-bubble pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-full"
+              style={{
+                transform: `translate3d(${tab === "posts" ? 0 : 100}%, 0, 0)`,
+              }}
+            />
+            {tabs.map(({ value, label }) => {
+              const active = tab === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-profile-tab={value}
+                  onClick={() => selectTab(value)}
+                  className={cn(
+                    "press relative z-10 inline-flex h-11 items-center justify-center rounded-full text-sm font-semibold",
+                    active ? "text-foreground" : "text-muted hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div
+          key={tab}
+          role="tabpanel"
+          data-profile-panel={tab}
+          data-direction={direction ?? undefined}
+          className="profile-pane flex flex-1 flex-col"
+        >
+          {tab === "posts" ? (
+            <ProfilePosts
+              author={profile}
+              me={me}
+              initialPosts={initialPosts}
+              initialHasMore={initialHasMore}
+              initialFailed={initialFailed}
+            />
+          ) : (
+            <ProfileReposts author={profile} me={me} active />
+          )}
+        </div>
       </div>
 
       {editable ? (

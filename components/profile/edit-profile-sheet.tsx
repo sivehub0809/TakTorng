@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 
 import { Avatar } from "@/components/app/avatar";
+import { AvatarCropper } from "@/components/profile/avatar-cropper";
 import { ActionButton } from "@/components/ui/action-button";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { FormMessage } from "@/components/ui/form-message";
@@ -40,6 +48,7 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
   const [bio, setBio] = useState(profile.bio ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [cropSource, setCropSource] = useState<{ url: string; name: string } | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [nameError, setNameError] = useState<MessageKey | null>(null);
   const [imageError, setImageError] = useState<MessageKey | null>(null);
@@ -47,12 +56,21 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
   const [saving, setSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const changePhotoRef = useRef<HTMLButtonElement>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const cropUrlRef = useRef<string | null>(null);
 
   function revokePreview() {
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
+    }
+  }
+
+  function revokeCropSource() {
+    if (cropUrlRef.current) {
+      URL.revokeObjectURL(cropUrlRef.current);
+      cropUrlRef.current = null;
     }
   }
 
@@ -69,6 +87,8 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
     setSaving(false);
     revokePreview();
     setPreviewUrl(null);
+    revokeCropSource();
+    setCropSource(null);
     // Only reset when opening; edits made while open must not be overwritten.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -79,7 +99,39 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
       }
+      if (cropUrlRef.current) {
+        URL.revokeObjectURL(cropUrlRef.current);
+        cropUrlRef.current = null;
+      }
     };
+  }, []);
+
+  const cancelCrop = useCallback(() => {
+    revokeCropSource();
+    setCropSource(null);
+    window.requestAnimationFrame(() => changePhotoRef.current?.focus({ preventScroll: true }));
+  }, []);
+
+  const applyCrop = useCallback(async (cropped: File): Promise<boolean> => {
+    const invalid = validateImageFile(cropped, AVATAR_MAX_BYTES);
+    if (invalid) {
+      setImageError(
+        invalid === "feed.imageTypeError" ? "profile.avatarTypeError" : "profile.avatarSizeError",
+      );
+      return false;
+    }
+
+    revokePreview();
+    const url = URL.createObjectURL(cropped);
+    previewUrlRef.current = url;
+    setPreviewUrl(url);
+    setFile(cropped);
+    setRemoveAvatar(false);
+    setImageError(null);
+    revokeCropSource();
+    setCropSource(null);
+    window.requestAnimationFrame(() => changePhotoRef.current?.focus({ preventScroll: true }));
+    return true;
   }, []);
 
   function requestClose() {
@@ -102,12 +154,10 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
     }
 
     setImageError(null);
-    revokePreview();
+    revokeCropSource();
     const url = URL.createObjectURL(next);
-    previewUrlRef.current = url;
-    setPreviewUrl(url);
-    setFile(next);
-    setRemoveAvatar(false);
+    cropUrlRef.current = url;
+    setCropSource({ url, name: next.name });
   }
 
   function removePhoto() {
@@ -260,6 +310,7 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
+              ref={changePhotoRef}
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={saving}
@@ -350,6 +401,14 @@ export function EditProfileSheet({ open, profile, onClose, onSaved }: EditProfil
           {t("profile.save")}
         </ActionButton>
       </form>
+      {cropSource ? (
+        <AvatarCropper
+          sourceUrl={cropSource.url}
+          fileName={cropSource.name}
+          onCancel={cancelCrop}
+          onApply={applyCrop}
+        />
+      ) : null}
     </BottomSheet>
   );
 }

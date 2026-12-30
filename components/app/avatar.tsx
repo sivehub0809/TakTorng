@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { cn } from "@/lib/cn";
 import { AVATARS_BUCKET } from "@/lib/feed/constants";
@@ -22,7 +22,13 @@ interface AvatarProps {
  * token background color picked deterministically from the username. The
  * image is lazy-loaded and falls back to initials if it fails.
  */
-export function Avatar({ username, displayName, avatarUrl, size = 40, className }: AvatarProps) {
+export const Avatar = memo(function Avatar({
+  username,
+  displayName,
+  avatarUrl,
+  size = 40,
+  className,
+}: AvatarProps) {
   const [failed, setFailed] = useState(false);
   const src =
     avatarUrl && /^(https?:|blob:|data:)/i.test(avatarUrl)
@@ -69,4 +75,4 @@ export function Avatar({ username, displayName, avatarUrl, size = 40, className 
       )}
     </span>
   );
-}
+});

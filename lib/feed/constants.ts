@@ -3,6 +3,7 @@
 export const FEED_PAGE_SIZE = 20;
 export const POST_BODY_MAX = 2000;
 export const COMMENT_BODY_MAX = 500;
+export const REPOST_BODY_MAX = 500;
 
 /** Up to 5 photos, or a single video, per post. */
 export const POST_MEDIA_MAX = 5;

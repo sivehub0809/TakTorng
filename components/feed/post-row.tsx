@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { memo, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
@@ -27,6 +28,8 @@ interface PostRowProps {
   onOpenComments: (post: FeedPost) => void;
   onShare: (post: FeedPost) => void;
   onMore: (post: FeedPost) => void;
+  /** Render inside a repost card: no row border/padding. */
+  embedded?: boolean;
 }
 
 /**
@@ -45,32 +48,66 @@ export const PostRow = memo(function PostRow({
   onOpenComments,
   onShare,
   onMore,
+  embedded = false,
 }: PostRowProps) {
   const [popping, setPopping] = useState(false);
   const liked = post.liked_by_me;
   const reposted = post.reposted_by_me;
   const displayName = post.display_name || post.username;
+  const profileHref = post.username ? `/u/${encodeURIComponent(post.username)}` : null;
 
   return (
-    <article className="flex gap-3 border-b border-border/60 px-4 py-3.5">
-      <Avatar
-        username={post.username}
-        displayName={displayName}
-        avatarUrl={post.avatar_url}
-        size={40}
-      />
+    <article
+      data-post-id={post.id}
+      className={cn(
+        "flex gap-3",
+        embedded ? "min-w-0" : "border-b border-border/60 px-4 py-3.5",
+      )}
+    >
+      {profileHref ? (
+        <Link
+          href={profileHref}
+          aria-label={t("feed.openUserProfile", { name: displayName })}
+          className="press block h-fit shrink-0 rounded-full"
+        >
+          <Avatar
+            username={post.username}
+            displayName={displayName}
+            avatarUrl={post.avatar_url}
+            size={40}
+          />
+        </Link>
+      ) : (
+        <Avatar
+          username={post.username}
+          displayName={displayName}
+          avatarUrl={post.avatar_url}
+          size={40}
+        />
+      )}
 
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-1">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 pt-0.5">
-            <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
-              {displayName}
-            </span>
-            {post.username ? (
-              <span className="truncate text-[13px] leading-tight text-muted">
-                {t("post.handle", { username: post.username })}
+            {profileHref ? (
+              <Link
+                href={profileHref}
+                className="flex min-w-0 items-baseline gap-x-1.5 rounded-md hover:underline"
+              >
+                <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
+                  {displayName}
+                </span>
+                {post.username ? (
+                  <span className="truncate text-[13px] leading-tight text-muted">
+                    {t("post.handle", { username: post.username })}
+                  </span>
+                ) : null}
+              </Link>
+            ) : (
+              <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
+                {displayName}
               </span>
-            ) : null}
+            )}
             <span aria-hidden="true" className="text-[13px] leading-tight text-muted">
               ·
             </span>

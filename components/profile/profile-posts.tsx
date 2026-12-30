@@ -6,6 +6,7 @@ import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { RepostSheet } from "@/components/feed/repost-sheet";
 import { ShareSheet } from "@/components/feed/share-sheet";
 import { ActionButton } from "@/components/ui/action-button";
 import { CommentIcon } from "@/components/ui/icons";
@@ -77,7 +78,10 @@ export function ProfilePosts({
     pendingLikes,
     toggleLike,
     pendingReposts,
-    toggleRepost,
+    handleRepostClick,
+    repostingPost,
+    closeRepost,
+    submitRepost,
     deletingPost,
     openDelete,
     closeDelete,
@@ -211,7 +215,7 @@ export function ProfilePosts({
               likePending={pendingLikes.has(post.id)}
               repostPending={pendingReposts.has(post.id)}
               onToggleLike={toggleLike}
-              onToggleRepost={toggleRepost}
+              onToggleRepost={handleRepostClick}
               onOpenComments={openComments}
               onShare={openShare}
               onMore={openDelete}
@@ -265,12 +269,13 @@ export function ProfilePosts({
           activeCommentPost ? pendingReposts.has(activeCommentPost.id) : false
         }
         onToggleLike={toggleLike}
-        onToggleRepost={toggleRepost}
+        onToggleRepost={handleRepostClick}
         onShare={openShare}
         onClose={closeComments}
         onAdjustCommentCount={adjustCommentCount}
         shareOpen={Boolean(sharingPost)}
       />
+      <RepostSheet post={repostingPost} onClose={closeRepost} onSubmit={submitRepost} />
       <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}

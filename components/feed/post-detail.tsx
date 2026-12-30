@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 
 import { Avatar } from "@/components/app/avatar";
@@ -572,22 +573,46 @@ export function PostDetail({
         {/* The post */}
         <article className="border-b border-border/60 px-4 pt-3.5 pb-3">
           <div className="flex gap-3">
-            <Avatar
-              username={current.username}
-              displayName={displayName}
-              avatarUrl={current.avatar_url}
-              size={40}
-            />
+            {current.username ? (
+              <Link
+                href={`/u/${encodeURIComponent(current.username)}`}
+                aria-label={t("feed.openUserProfile", { name: displayName })}
+                className="press block h-fit shrink-0 rounded-full"
+              >
+                <Avatar
+                  username={current.username}
+                  displayName={displayName}
+                  avatarUrl={current.avatar_url}
+                  size={40}
+                />
+              </Link>
+            ) : (
+              <Avatar
+                username={current.username}
+                displayName={displayName}
+                avatarUrl={current.avatar_url}
+                size={40}
+              />
+            )}
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 pt-0.5">
-                <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
-                  {displayName}
-                </span>
                 {current.username ? (
-                  <span className="truncate text-[13px] leading-tight text-muted">
-                    {t("post.handle", { username: current.username })}
+                  <Link
+                    href={`/u/${encodeURIComponent(current.username)}`}
+                    className="flex min-w-0 items-baseline gap-x-1.5 rounded-md hover:underline"
+                  >
+                    <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
+                      {displayName}
+                    </span>
+                    <span className="truncate text-[13px] leading-tight text-muted">
+                      {t("post.handle", { username: current.username })}
+                    </span>
+                  </Link>
+                ) : (
+                  <span className="truncate text-[15px] leading-tight font-semibold text-foreground">
+                    {displayName}
                   </span>
-                ) : null}
+                )}
                 <span aria-hidden="true" className="text-[13px] leading-tight text-muted">
                   ·
                 </span>

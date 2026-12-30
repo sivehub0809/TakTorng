@@ -10,6 +10,7 @@ import { FeedHeader, type FeedScope } from "@/components/feed/feed-header";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
 import { PostSkeleton } from "@/components/feed/post-skeleton";
+import { RepostSheet } from "@/components/feed/repost-sheet";
 import { ShareSheet } from "@/components/feed/share-sheet";
 import { ActionButton } from "@/components/ui/action-button";
 import {
@@ -82,7 +83,10 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     pendingLikes,
     toggleLike,
     pendingReposts,
-    toggleRepost,
+    handleRepostClick,
+    repostingPost,
+    closeRepost,
+    submitRepost,
     deletingPost,
     openDelete,
     closeDelete,
@@ -459,7 +463,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
                 likePending={pendingLikes.has(post.id)}
                 repostPending={pendingReposts.has(post.id)}
                 onToggleLike={toggleLike}
-                onToggleRepost={toggleRepost}
+                onToggleRepost={handleRepostClick}
                 onOpenComments={openComments}
                 onShare={openShare}
                 onMore={openDelete}
@@ -524,12 +528,13 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         likePending={activeCommentPost ? pendingLikes.has(activeCommentPost.id) : false}
         repostPending={activeCommentPost ? pendingReposts.has(activeCommentPost.id) : false}
         onToggleLike={toggleLike}
-        onToggleRepost={toggleRepost}
+        onToggleRepost={handleRepostClick}
         onShare={openShare}
         onClose={closeComments}
         onAdjustCommentCount={adjustCommentCount}
         shareOpen={Boolean(sharingPost)}
       />
+      <RepostSheet post={repostingPost} onClose={closeRepost} onSubmit={submitRepost} />
       <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
 
       {toast ? (

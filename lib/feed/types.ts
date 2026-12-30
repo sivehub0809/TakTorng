@@ -51,4 +51,8 @@ export interface FeedPost {
   liked_by_me: boolean;
   repost_count: number;
   reposted_by_me: boolean;
+  /** Optional quote/description written when this post was reposted. */
+  repost_body?: string | null;
+  /** When the profile owner reposted this post (profile Reposts tab only). */
+  reposted_at?: string | null;
 }

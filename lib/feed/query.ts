@@ -67,6 +67,29 @@ export interface PostWithComments {
   comments: FeedComment[];
 }
 
+export interface RepostCursor {
+  reposted_at: string;
+  post_id: string;
+}
+
+interface UserRepostRow {
+  post_id: string;
+  repost_body: string | null;
+  reposted_at: string;
+  author_id: string;
+  body: string | null;
+  created_at: string;
+  username: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  like_count: number | string | null;
+  comment_count: number | string | null;
+  liked_by_me: boolean | null;
+  repost_count: number | string | null;
+  reposted_by_me: boolean | null;
+  media: unknown;
+}
+
 function toCount(value: number | string | null | undefined): number {
   const parsed = typeof value === "string" ? Number(value) : (value ?? 0);
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
@@ -207,6 +230,48 @@ export async function fetchUserPostsPage(
       liked_by_me: likedByMe.has(row.id),
       repost_count: repostCounts.get(row.id) ?? 0,
       reposted_by_me: repostedByMe.has(row.id),
+    })),
+    hasMore,
+  };
+}
+
+/**
+ * One newest-first page of a user's reposts via the get_user_reposts() RPC,
+ * including the original post, its author/media/counts and the optional quote
+ * text the user wrote when reposting. Cursor is (reposted_at, post_id).
+ */
+export async function fetchUserRepostsPage(
+  supabase: SupabaseClient,
+  userId: string,
+  cursor: RepostCursor | null,
+): Promise<FeedPage> {
+  const { data, error } = await supabase.rpc("get_user_reposts", {
+    p_user_id: userId,
+    p_limit: FEED_PAGE_SIZE + 1,
+    p_before_reposted_at: cursor?.reposted_at ?? null,
+    p_before_post_id: cursor?.post_id ?? null,
+  });
+  if (error) throw error;
+
+  const rows = ((data ?? []) as UserRepostRow[]).slice(0, FEED_PAGE_SIZE + 1);
+  const hasMore = rows.length > FEED_PAGE_SIZE;
+  return {
+    posts: rows.slice(0, FEED_PAGE_SIZE).map((row) => ({
+      id: row.post_id,
+      author_id: row.author_id,
+      body: row.body ?? "",
+      media: normalizeMedia(row.media),
+      created_at: row.created_at,
+      username: row.username ?? "",
+      display_name: row.display_name ?? "",
+      avatar_url: row.avatar_url,
+      like_count: toCount(row.like_count),
+      comment_count: toCount(row.comment_count),
+      liked_by_me: Boolean(row.liked_by_me),
+      repost_count: toCount(row.repost_count),
+      reposted_by_me: Boolean(row.reposted_by_me),
+      repost_body: row.repost_body ?? "",
+      reposted_at: row.reposted_at,
     })),
     hasMore,
   };

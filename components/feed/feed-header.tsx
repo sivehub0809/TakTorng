@@ -55,11 +55,11 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
         </div>
       </div>
 
-      <div className="px-4 pb-2">
+      <div className="flex justify-center px-4 pb-2">
         <div
           role="tablist"
           aria-label={t("feed.tabsLabel")}
-          className="glass-segment grid grid-cols-2 gap-1 rounded-full p-1"
+          className="glass-segment grid w-fit grid-cols-2 gap-0.5 rounded-full p-1"
         >
           {tabs.map(({ value, label }) => {
             const active = scope === value;
@@ -71,7 +71,7 @@ export function FeedHeader({ me, scope, onScopeChange }: FeedHeaderProps) {
                 aria-selected={active}
                 onClick={() => onScopeChange(value)}
                 className={cn(
-                  "press inline-flex h-11 items-center justify-center rounded-full px-3 text-sm font-semibold",
+                  "press inline-flex h-11 items-center justify-center rounded-full px-3.5 text-[13px] font-semibold whitespace-nowrap",
                   active
                     ? "glass-segment-active text-foreground"
                     : "text-muted hover:text-foreground",

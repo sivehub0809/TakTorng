@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -89,6 +90,41 @@ export function BottomNav() {
   const [dragPos, setDragPos] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [hidden, setHidden] = useState(false);
+  /** 2-second interaction glow/bounce, restarted on hover, press and navigation. */
+  const [energized, setEnergized] = useState(false);
+  const energyTimerRef = useRef<number | null>(null);
+  const energyFrameRef = useRef<number | null>(null);
+
+  const energize = useCallback(() => {
+    if (energyTimerRef.current !== null) {
+      window.clearTimeout(energyTimerRef.current);
+      energyTimerRef.current = null;
+    }
+    if (energyFrameRef.current !== null) {
+      window.cancelAnimationFrame(energyFrameRef.current);
+      energyFrameRef.current = null;
+    }
+    // Remove the animation class for a frame, then re-add it so the 2s
+    // animation restarts without remounting any clickable link/icon node.
+    setEnergized(false);
+    energyFrameRef.current = window.requestAnimationFrame(() => {
+      energyFrameRef.current = window.requestAnimationFrame(() => {
+        energyFrameRef.current = null;
+        setEnergized(true);
+        energyTimerRef.current = window.setTimeout(() => {
+          energyTimerRef.current = null;
+          setEnergized(false);
+        }, 2000);
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (energyTimerRef.current !== null) window.clearTimeout(energyTimerRef.current);
+      if (energyFrameRef.current !== null) window.cancelAnimationFrame(energyFrameRef.current);
+    };
+  }, []);
 
   // Clear any drag preview after navigation settles and always show the bar
   // on a new screen.
@@ -99,7 +135,8 @@ export function BottomNav() {
     draggingRef.current = false;
     setDragging(false);
     setHidden(false);
-  }, [pathname]);
+    energize();
+  }, [pathname, energize]);
 
   // Hide on scroll down, show on scroll up / at the top of the page.
   useEffect(() => {
@@ -143,6 +180,7 @@ export function BottomNav() {
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (gestureRef.current) return;
+    energize();
 
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -288,12 +326,27 @@ export function BottomNav() {
       <nav
         ref={navRef}
         aria-label={t("nav.label")}
+        data-nav-energized={energized ? "true" : "false"}
         onPointerDown={handlePointerDown}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "touch") energize();
+        }}
         onClickCapture={handleClickCapture}
         onDragStart={(event) => event.preventDefault()}
         onKeyDown={handleKeyDown}
         className="glass-nav nav-pill pointer-events-auto relative grid w-full touch-none grid-cols-5 rounded-full border p-1 select-none"
       >
+        <span
+          aria-hidden="true"
+          data-nav-energy={energized ? "true" : "false"}
+          className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 w-[calc((100%-0.5rem)/5)]"
+          style={{ transform: `translate3d(${(bubblePosition * 100).toFixed(3)}%, 0, 0)` }}
+        >
+          <span
+            data-active={energized ? "true" : "false"}
+            className="nav-energy-core absolute inset-0 rounded-full"
+          />
+        </span>
         <span
           aria-hidden="true"
           data-nav-bubble="true"
@@ -330,7 +383,12 @@ export function BottomNav() {
                 active ? "text-primary-foreground" : "text-muted",
               )}
             >
-              <span className="relative flex h-6 w-6 items-center justify-center">
+              <span
+                className={cn(
+                  "relative flex h-6 w-6 items-center justify-center",
+                  energized && "nav-icon-energized",
+                )}
+              >
                 <Icon className="h-[23px] w-[23px]" strokeWidth={active ? 2.1 : 1.8} />
                 {hasUnread ? (
                   <span

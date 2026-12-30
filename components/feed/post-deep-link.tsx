@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 
 import { PostDetail } from "@/components/feed/post-detail";
+import { RepostSheet } from "@/components/feed/repost-sheet";
 import { ShareSheet } from "@/components/feed/share-sheet";
 import { Toast } from "@/components/ui/toast";
 import type { FeedComment, FeedPost, FeedUser } from "@/lib/feed/types";
@@ -43,7 +44,10 @@ export function PostDeepLink({ initialPost, initialComments, me }: PostDeepLinkP
     pendingLikes,
     toggleLike,
     pendingReposts,
-    toggleRepost,
+    handleRepostClick,
+    repostingPost,
+    closeRepost,
+    submitRepost,
     adjustCommentCount,
     sharingPost,
     openShare,
@@ -71,7 +75,7 @@ export function PostDeepLink({ initialPost, initialComments, me }: PostDeepLinkP
         likePending={pendingLikes.has(current.id)}
         repostPending={pendingReposts.has(current.id)}
         onToggleLike={toggleLike}
-        onToggleRepost={toggleRepost}
+        onToggleRepost={handleRepostClick}
         onShare={openShare}
         onClose={handleClose}
         onClosed={handleClosed}
@@ -80,6 +84,7 @@ export function PostDeepLink({ initialPost, initialComments, me }: PostDeepLinkP
         shareOpen={Boolean(sharingPost)}
         inline
       />
+      <RepostSheet post={repostingPost} onClose={closeRepost} onSubmit={submitRepost} />
       <ShareSheet post={sharingPost} onClose={closeShare} onToast={showToast} />
       {toast ? <Toast key={toast.id} message={toast.message} onDismiss={dismissToast} /> : null}
     </>
