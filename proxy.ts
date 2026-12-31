@@ -18,8 +18,8 @@ const PROTECTED_ROUTES = new Set([
   "/reset-password",
 ]);
 
-/** Prefix-protected routes (public profiles live under /u/<username>, posts under /p/<id>). */
-const PROTECTED_PREFIXES = ["/u/", "/p/", "/chats/"];
+/** Prefix-protected routes (public profiles live under /u/<username>, posts under /p/<id>, settings under /settings/). */
+const PROTECTED_PREFIXES = ["/u/", "/p/", "/chats/", "/settings/"];
 
 function isProtectedPath(pathname: string): boolean {
   return (

@@ -11,7 +11,7 @@ import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
 import { ProfilePosts } from "@/components/profile/profile-posts";
 import { ProfileReposts } from "@/components/profile/profile-reposts";
 import { FollowButton } from "@/components/social/follow-button";
-import { PencilIcon } from "@/components/ui/icons";
+import { PencilIcon, ShieldIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import type { FeedPost, FeedProfile, FeedUser } from "@/lib/feed/types";
 import type { SocialStats } from "@/lib/social/types";
@@ -136,6 +136,13 @@ export function ProfileScreen({
               <PencilIcon className="h-5 w-5" />
               {t("profile.edit")}
             </button>
+            <Link
+              href="/settings/encryption"
+              className="press inline-flex h-12 w-full items-center justify-center gap-2 glass-button rounded-full px-6 text-base font-semibold text-foreground hover:bg-surface"
+            >
+              <ShieldIcon className="h-5 w-5" />
+              {t("profile.encryption")}
+            </Link>
             <LogoutButton />
           </div>
         ) : !isSelf ? (

@@ -19,6 +19,8 @@ export interface ChatPushEvent {
   senderName: string;
   messageKind: "text" | "image" | "video" | "audio";
   messageBody: string;
+  /** True for E2EE rows: never include ciphertext or plaintext, use generic copy. */
+  messageEncrypted: boolean;
 }
 
 export interface FeedPushEvent {
@@ -94,7 +96,8 @@ export function parsePushEvent(input: unknown): PushEvent | null {
       conversationTitle: asString(input.conversation_title, 200),
       senderName: asString(input.sender_name, 100),
       messageKind,
-      messageBody: asString(input.message_body, 1000),
+      messageBody: input.message_encrypted === true ? "" : asString(input.message_body, 1000),
+      messageEncrypted: input.message_encrypted === true,
     };
   }
 
@@ -160,7 +163,9 @@ function feedPreview(event: FeedPushEvent): string {
 
 export function composePushNotification(event: PushEvent): ComposedPushNotification {
   if (event.type === "chat_message") {
-    const preview = chatPreview(event.messageKind, event.messageBody);
+    const preview = event.messageEncrypted
+      ? t("push.encryptedMessage")
+      : chatPreview(event.messageKind, event.messageBody);
     const sender = singleLine(event.senderName) || t("chat.someone");
     const isGroup = event.conversationKind === "group";
     const title = isGroup

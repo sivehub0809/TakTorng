@@ -1,3 +1,4 @@
+import { isEncryptedBody } from "@/lib/e2ee/crypto";
 import { t } from "@/lib/i18n";
 
 import type { ChatMessage, LocalMessage } from "./types";
@@ -15,6 +16,13 @@ export function localKeyFor(
 }
 
 export function toLocalMessage(message: ChatMessage, meId: string): LocalMessage {
+  // A raw te2ee1 envelope must never be rendered as message text. It stays
+  // masked behind the locked indicator (with its ciphertext retained) until the
+  // thread's decrypt pass replaces the body with plaintext.
+  const rawEnvelope = message.e2ee_version === 1 && isEncryptedBody(message.body);
+  const ciphertext =
+    message.e2ee_ciphertext ?? (isEncryptedBody(message.body) ? message.body : null);
+  const locked = message.e2ee_locked ?? rawEnvelope;
   return {
     key: localKeyFor(message, meId),
     id: message.id,
@@ -25,7 +33,10 @@ export function toLocalMessage(message: ChatMessage, meId: string): LocalMessage
     sender_avatar_url: message.sender_avatar_url,
     seq: message.seq,
     kind: message.kind,
-    body: message.body,
+    body: rawEnvelope ? "" : message.body,
+    e2ee_version: message.e2ee_version,
+    e2ee_ciphertext: ciphertext,
+    e2ee_locked: locked,
     client_id: message.client_id,
     media_path: message.media_path,
     media_mime: message.media_mime,
@@ -34,6 +45,7 @@ export function toLocalMessage(message: ChatMessage, meId: string): LocalMessage
     media_height: message.media_height,
     reply_to_id: message.reply_to_id,
     reply_body: message.reply_body,
+    reply_e2ee_version: message.reply_e2ee_version,
     reply_kind: message.reply_kind,
     reply_sender_id: message.reply_sender_id,
     reply_sender_name: message.reply_sender_name,
@@ -88,7 +100,13 @@ export function upsertServerMessage(
         sender_avatar_url: message.sender_avatar_url ?? row.sender_avatar_url,
         seq: message.seq,
         kind: message.kind,
-        body: message.body,
+        body: message.e2ee_version === 1 && isEncryptedBody(message.body) ? "" : message.body,
+        e2ee_version: message.e2ee_version,
+        e2ee_ciphertext:
+          message.e2ee_ciphertext ?? (isEncryptedBody(message.body) ? message.body : null),
+        e2ee_locked:
+          message.e2ee_locked ??
+          (message.e2ee_version === 1 && isEncryptedBody(message.body)),
         client_id: message.client_id,
         media_path: message.media_path,
         media_mime: message.media_mime,
@@ -97,6 +115,7 @@ export function upsertServerMessage(
         media_height: message.media_height,
         reply_to_id: message.reply_to_id,
         reply_body: message.reply_body,
+        reply_e2ee_version: message.reply_e2ee_version,
         reply_kind: message.reply_kind,
         reply_sender_id: message.reply_sender_id,
         reply_sender_name: message.reply_sender_name,

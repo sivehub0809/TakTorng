@@ -16,6 +16,8 @@ interface AttachmentSheetProps {
   onPick: (kind: "image" | "video") => void;
   /** Called when the user wants to share their current location. */
   onPickLocation: () => void;
+  /** Optional E2EE scope note (media attachments are plaintext in Phase 1). */
+  notice?: string | null;
 }
 
 const ROW_CLASS =
@@ -31,6 +33,7 @@ export function AttachmentSheet({
   onClose,
   onPick,
   onPickLocation,
+  notice,
 }: AttachmentSheetProps) {
   return (
     <BottomSheet open={open} onClose={onClose} title={t("chat.attachTitle")}>
@@ -79,6 +82,14 @@ export function AttachmentSheet({
           </span>
           <ChevronRightIcon className="h-5 w-5 shrink-0 text-muted" />
         </button>
+        {notice ? (
+          <p
+            data-e2ee-media-notice="true"
+            className="mt-1 px-2 text-xs leading-relaxed text-muted"
+          >
+            {notice}
+          </p>
+        ) : null}
       </div>
     </BottomSheet>
   );

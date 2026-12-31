@@ -33,6 +33,10 @@ export interface ConversationSummary {
   last_message_sender_id: string | null;
   last_message_sender_name: string | null;
   last_message_kind: ChatMessageKind;
+  /** True when the newest message is an E2EE envelope (preview is decrypted client-side). */
+  last_message_encrypted: boolean;
+  /** Raw te2ee1 envelope of the newest message for members; null otherwise. */
+  last_message_e2ee_body: string | null;
   unread_count: number;
   member_count: number;
 }
@@ -65,6 +69,12 @@ export interface ChatMessage {
   seq: number;
   kind: ChatMessageKind;
   body: string;
+  /** 0 = legacy/plaintext row, 1 = te2ee1 encrypted envelope (before client decryption). */
+  e2ee_version: number;
+  /** Raw te2ee1 body retained after client decryption so locked rows can be retried. */
+  e2ee_ciphertext?: string | null;
+  /** Client-only: encrypted row that could not be decrypted with this device's key. */
+  e2ee_locked?: boolean;
   client_id: string;
   media_path: string | null;
   media_mime: string | null;
@@ -73,6 +83,8 @@ export interface ChatMessage {
   media_height: number | null;
   reply_to_id: string | null;
   reply_body: string | null;
+  /** 1 when the replied-to message is encrypted (quote resolved client-side). */
+  reply_e2ee_version: number;
   reply_kind: ChatMessageKind | null;
   reply_sender_id: string | null;
   reply_sender_name: string | null;
@@ -120,7 +132,11 @@ export interface LocalMessage {
   sender_avatar_url?: string | null;
   seq: number | null;
   kind: ChatMessageKind;
+  /** Display body: decrypted text for E2EE rows, legacy plaintext otherwise. */
   body: string;
+  e2ee_version: number;
+  e2ee_ciphertext: string | null;
+  e2ee_locked: boolean;
   client_id: string;
   media_path: string | null;
   media_mime: string | null;
@@ -129,6 +145,7 @@ export interface LocalMessage {
   media_height: number | null;
   reply_to_id: string | null;
   reply_body: string | null;
+  reply_e2ee_version: number;
   reply_kind: ChatMessageKind | null;
   reply_sender_id: string | null;
   reply_sender_name: string | null;

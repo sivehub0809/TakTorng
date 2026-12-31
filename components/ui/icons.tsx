@@ -346,3 +346,41 @@ export function LocationIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function LockIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="5" y="10.4" width="14" height="9.6" rx="2.4" />
+      <path d="M8.2 10.4V7.8a3.8 3.8 0 0 1 7.6 0v2.6" />
+      <circle cx="12" cy="15.2" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function UnlockIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="5" y="10.4" width="14" height="9.6" rx="2.4" />
+      <path d="M8.2 10.4V7.8a3.8 3.8 0 0 1 7.1-1.9" />
+      <circle cx="12" cy="15.2" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <rect x="8.6" y="8.6" width="10.8" height="10.8" rx="2.4" />
+      <path d="M15.4 8.6V6.8a2.4 2.4 0 0 0-2.4-2.4H6.8a2.4 2.4 0 0 0-2.4 2.4V12a2.4 2.4 0 0 0 2.4 2.4h1.8" />
+    </svg>
+  );
+}
+
+export function ShieldIcon(props: IconProps) {
+  return (
+    <svg {...baseProps} {...props}>
+      <path d="M12 3.2 19 6v5.4c0 4.4-2.9 7.5-7 9.4-4.1-1.9-7-5-7-9.4V6l7-2.8Z" />
+      <path d="M8.8 11.8l2.2 2.2 4.2-4.4" />
+    </svg>
+  );
+}

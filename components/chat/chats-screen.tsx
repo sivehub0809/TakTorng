@@ -8,9 +8,11 @@ import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { useChats } from "@/components/chat/chats-provider";
 import { NewChatSheet } from "@/components/chat/new-chat-sheet";
+import { useE2ee } from "@/components/e2ee/e2ee-provider";
 import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
-import { ChatIcon, PencilIcon } from "@/components/ui/icons";
+import { ChatIcon, LockIcon, PencilIcon } from "@/components/ui/icons";
+import { decryptChatPreview } from "@/lib/chat/e2ee";
 import { messagePreviewText } from "@/lib/chat/messages";
 import { fetchConversationsPage } from "@/lib/chat/query";
 import type { ConversationSummary } from "@/lib/chat/types";
@@ -71,23 +73,41 @@ function ConversationRowSkeleton() {
   );
 }
 
+interface DecryptedPreviewState {
+  body: string;
+  epoch: number;
+  ok: boolean;
+  text: string;
+}
+
 function ConversationRow({
   item,
   meId,
   now,
   timeZone,
+  previewState,
 }: {
   item: ConversationSummary;
   meId: string;
   now: number;
   timeZone?: string;
+  previewState?: DecryptedPreviewState | null;
 }) {
   const isGroup = item.kind === "group";
   const name = isGroup
     ? item.title || t("chats.untitledGroup")
     : item.other_display_name || item.other_username || t("app.name");
   const unread = item.unread_count > 0;
-  const previewBody = messagePreviewText(item.last_message_kind, item.last_message_preview);
+  const decryptedBody = previewState?.body === item.last_message_e2ee_body ? previewState : null;
+  const previewBody = item.last_message_encrypted
+    ? !item.last_message_e2ee_body
+      ? t("chats.encryptedLocked")
+      : !decryptedBody
+        ? t("chats.decrypting")
+        : decryptedBody.ok
+          ? messagePreviewText("text", decryptedBody.text) || t("chats.encryptedMessage")
+          : t("chats.encryptedLocked")
+    : messagePreviewText(item.last_message_kind, item.last_message_preview);
   const preview = previewBody
     ? item.last_message_sender_id === meId
       ? t("chats.youPreview", { preview: previewBody })
@@ -107,6 +127,7 @@ function ConversationRow({
       href={`/chats/${item.conversation_id}`}
       data-conversation-id={item.conversation_id}
       data-conversation-kind={item.kind}
+      data-e2ee={item.last_message_encrypted ? "encrypted" : "plain"}
       data-unread-count={item.unread_count}
       aria-label={
         isGroup
@@ -139,11 +160,15 @@ function ConversationRow({
         </span>
         <span
           data-preview="true"
+          data-preview-encrypted={item.last_message_encrypted ? "true" : "false"}
           className={cn(
             "mt-0.5 line-clamp-1 block text-[13px] leading-snug break-words",
             unread ? "font-medium text-foreground" : "text-muted",
           )}
         >
+          {item.last_message_encrypted ? (
+            <LockIcon className="mr-1 inline h-3 w-3 shrink-0 align-[-1px]" />
+          ) : null}
           {preview}
         </span>
       </span>
@@ -181,6 +206,7 @@ export function ChatsScreen({
 }: ChatsScreenProps) {
   const router = useRouter();
   const { subscribe } = useChats();
+  const { epoch: e2eeEpoch } = useE2ee();
   // Server and hydration renders format relative times in UTC against the
   // server timestamp; once React is in control they switch to local time.
   const hydrated = useHydrated();
@@ -194,12 +220,10 @@ export function ChatsScreen({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [now, setNow] = useState(() => initialNow);
-
+  const [decryptedPreviews, setDecryptedPreviews] = useState<
+    Record<string, DecryptedPreviewState>
+  >({});
   const mountedRef = useRef(true);
-  const syncingRef = useRef(false);
-  const syncAgainRef = useRef(false);
-  const loadingMoreRef = useRef(false);
-  const loadedExtraRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -207,6 +231,45 @@ export function ChatsScreen({
       mountedRef.current = false;
     };
   }, []);
+
+  // Decrypt encrypted last-message envelopes for the visible chat-list rows
+  // (server previews are suppressed for E2EE; the body travels for members).
+  useEffect(() => {
+    let cancelled = false;
+    const pending = conversations.filter((item) => {
+      if (!item.last_message_encrypted || !item.last_message_e2ee_body) return false;
+      const current = decryptedPreviews[item.conversation_id];
+      if (!current || current.body !== item.last_message_e2ee_body) return true;
+      return !current.ok && current.epoch !== e2eeEpoch;
+    });
+    if (pending.length === 0) return;
+    void (async () => {
+      const results = new Map<string, DecryptedPreviewState>();
+      for (const item of pending) {
+        if (cancelled) return;
+        const body = item.last_message_e2ee_body;
+        if (!body) continue;
+        const result = await decryptChatPreview(meId, item.conversation_id, body);
+        if (cancelled) return;
+        results.set(item.conversation_id, {
+          body,
+          epoch: e2eeEpoch,
+          ok: result.ok,
+          text: result.text,
+        });
+      }
+      if (cancelled || !mountedRef.current || results.size === 0) return;
+      setDecryptedPreviews((prev) => ({ ...prev, ...Object.fromEntries(results) }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversations, decryptedPreviews, e2eeEpoch, meId]);
+
+  const syncingRef = useRef(false);
+  const syncAgainRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const loadedExtraRef = useRef(0);
 
   // Keep relative timestamps fresh while the tab stays open.
   useEffect(() => {
@@ -397,6 +460,7 @@ export function ChatsScreen({
                 meId={meId}
                 now={now}
                 timeZone={displayTimeZone}
+                previewState={decryptedPreviews[item.conversation_id] ?? null}
               />
             ))}
           </section>

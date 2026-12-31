@@ -28,6 +28,8 @@ export interface ConversationRow {
   last_message_sender_id: string | null;
   last_message_sender_name: string | null;
   last_message_kind: string | null;
+  last_message_encrypted?: boolean | null;
+  last_message_e2ee_body?: string | null;
   unread_count: number | string | null;
   member_count: number | string | null;
 }
@@ -66,6 +68,7 @@ export interface MessageRow {
   seq: number | string;
   kind: string | null;
   body: string | null;
+  e2ee_version?: number | string | null;
   client_id: string;
   media_path: string | null;
   media_mime: string | null;
@@ -74,6 +77,7 @@ export interface MessageRow {
   media_height: number | string | null;
   reply_to_id: string | null;
   reply_body: string | null;
+  reply_e2ee_version?: number | string | null;
   reply_kind: string | null;
   reply_sender_id: string | null;
   reply_sender_name: string | null;
@@ -145,6 +149,7 @@ export function mapMessageRow(row: MessageRow): ChatMessage {
     seq: toInt(row.seq),
     kind: parseMessageKind(row.kind),
     body: row.body ?? "",
+    e2ee_version: toInt(row.e2ee_version) === 1 ? 1 : 0,
     client_id: row.client_id,
     media_path: row.media_path,
     media_mime: row.media_mime,
@@ -153,6 +158,7 @@ export function mapMessageRow(row: MessageRow): ChatMessage {
     media_height: toNullableInt(row.media_height),
     reply_to_id: row.reply_to_id,
     reply_body: row.reply_body,
+    reply_e2ee_version: toInt(row.reply_e2ee_version) === 1 ? 1 : 0,
     reply_kind: row.reply_kind ? parseMessageKind(row.reply_kind) : null,
     reply_sender_id: row.reply_sender_id,
     reply_sender_name: row.reply_sender_name,
@@ -180,6 +186,11 @@ function mapConversationRow(row: ConversationRow): ConversationSummary {
     last_message_sender_id: row.last_message_sender_id,
     last_message_sender_name: row.last_message_sender_name,
     last_message_kind: parseMessageKind(row.last_message_kind),
+    last_message_encrypted: Boolean(row.last_message_encrypted),
+    last_message_e2ee_body:
+      typeof row.last_message_e2ee_body === "string" && row.last_message_e2ee_body
+        ? row.last_message_e2ee_body
+        : null,
     unread_count: toCount(row.unread_count),
     member_count: toCount(row.member_count) || 1,
   };

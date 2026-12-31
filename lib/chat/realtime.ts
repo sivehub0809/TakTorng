@@ -84,6 +84,7 @@ export function mapPayloadMessage(value: unknown): ChatMessage | null {
     seq,
     kind: parseMessageKind(value.kind),
     body: typeof value.body === "string" ? value.body : "",
+    e2ee_version: toInt(value.e2ee_version as number | string | null | undefined) === 1 ? 1 : 0,
     client_id: clientId,
     media_path: optionalString(value.media_path),
     media_mime: optionalString(value.media_mime),
@@ -92,6 +93,8 @@ export function mapPayloadMessage(value: unknown): ChatMessage | null {
     media_height: toNullableInt(value.media_height as number | string | null | undefined),
     reply_to_id: optionalString(value.reply_to_id),
     reply_body: optionalString(value.reply_body),
+    reply_e2ee_version:
+      toInt(value.reply_e2ee_version as number | string | null | undefined) === 1 ? 1 : 0,
     reply_kind: optionalString(value.reply_kind) ? parseMessageKind(value.reply_kind) : null,
     reply_sender_id: optionalString(value.reply_sender_id),
     reply_sender_name: optionalString(value.reply_sender_name),

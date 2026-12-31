@@ -99,6 +99,8 @@ export interface SendMessageInput {
   body: string;
   clientId: string;
   kind: ChatMessageKind;
+  /** 1 when body is a te2ee1 envelope (direct text only; defaults to 0). */
+  e2eeVersion?: number;
   replyToId?: string | null;
   mediaPath?: string | null;
   mediaMime?: string | null;
@@ -121,6 +123,7 @@ export async function sendMessage(
     conversation_id: input.conversationId,
     sender_id: input.senderId,
     body: input.body,
+    e2ee_version: input.e2eeVersion === 1 ? 1 : 0,
     client_id: input.clientId,
     kind: input.kind,
     reply_to_id: input.replyToId ?? null,
@@ -168,7 +171,7 @@ export async function sendMessage(
   const { data: minimal, error: minimalError } = await supabase
     .from("messages")
     .select(
-      "id, conversation_id, sender_id, seq, kind, body, client_id, media_path, media_mime, media_duration_ms, media_width, media_height, reply_to_id, edited_at, deleted_at, created_at",
+      "id, conversation_id, sender_id, seq, kind, body, e2ee_version, client_id, media_path, media_mime, media_duration_ms, media_width, media_height, reply_to_id, edited_at, deleted_at, created_at",
     )
     .eq("id", messageId)
     .maybeSingle();
@@ -177,6 +180,7 @@ export async function sendMessage(
   return mapMessageRow({
     ...(minimal as unknown as MessageRow),
     reply_body: null,
+    reply_e2ee_version: 0,
     reply_kind: null,
     reply_sender_id: null,
     reply_sender_name: null,

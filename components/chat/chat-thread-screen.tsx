@@ -11,6 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -21,6 +22,7 @@ import { useChats } from "@/components/chat/chats-provider";
 import { ChatImageViewer, ChatMediaContent } from "@/components/chat/chat-media";
 import { ChatRichText } from "@/components/chat/chat-rich-text";
 import { GroupInfoSheet } from "@/components/chat/group-info-sheet";
+import { useE2ee } from "@/components/e2ee/e2ee-provider";
 import {
   DeleteMessageSheet,
   MessageActionSheet,
@@ -35,6 +37,7 @@ import {
   CheckCheckIcon,
   CheckIcon,
   ClockIcon,
+  LockIcon,
   MicIcon,
   MoreIcon,
   PencilIcon,
@@ -42,6 +45,7 @@ import {
   ReplyIcon,
   SendIcon,
   TrashIcon,
+  UnlockIcon,
   UsersIcon,
   XIcon,
 } from "@/components/ui/icons";
@@ -68,6 +72,7 @@ import {
   removeChatMedia,
   validateMediaFile,
 } from "@/lib/chat/media";
+import { decryptChatMessage, decryptChatMessages, e2eeErrorKey } from "@/lib/chat/e2ee";
 import {
   applyReactionDelta,
   dayKey,
@@ -83,6 +88,7 @@ import {
   upsertServerMessage,
 } from "@/lib/chat/messages";
 import {
+  fetchChatMessage,
   fetchConversationHeader,
   fetchConversationMembers,
   fetchMessagesPage,
@@ -104,6 +110,8 @@ import type {
   LocalMessage,
 } from "@/lib/chat/types";
 import { cn } from "@/lib/cn";
+import { isE2eeError } from "@/lib/e2ee/errors";
+import { decryptEnvelopeForUser } from "@/lib/e2ee/service";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -152,6 +160,7 @@ interface EditTarget {
   key: string;
   id: string;
   kind: ChatMessageKind;
+  e2ee_version: number;
 }
 
 interface ReactionPayload {
@@ -217,6 +226,7 @@ function buildReplyFields(
   LocalMessage,
   | "reply_to_id"
   | "reply_body"
+  | "reply_e2ee_version"
   | "reply_kind"
   | "reply_sender_id"
   | "reply_sender_name"
@@ -226,6 +236,7 @@ function buildReplyFields(
     return {
       reply_to_id: null,
       reply_body: null,
+      reply_e2ee_version: 0,
       reply_kind: null,
       reply_sender_id: null,
       reply_sender_name: null,
@@ -236,6 +247,7 @@ function buildReplyFields(
   return {
     reply_to_id: target.id,
     reply_body: target.deleted_at ? null : target.body || null,
+    reply_e2ee_version: target.e2ee_version,
     reply_kind: target.kind,
     reply_sender_id: target.sender_id,
     reply_sender_name: mine
@@ -321,6 +333,7 @@ export function ChatThreadScreen({
 }: ChatThreadScreenProps) {
   const router = useRouter();
   const { refreshUnread, setActiveConversationId, subscribe } = useChats();
+  const e2ee = useE2ee();
   const isGroup = kind === "group";
   // The server renders timestamps in UTC; during SSR and the hydration render
   // the client does the same, then switches to the viewer's local timezone.
@@ -330,6 +343,10 @@ export function ChatThreadScreen({
   const [messages, setMessages] = useState<LocalMessage[]>(() =>
     initialFailed ? [] : initialMessages.map((message) => toLocalMessage(message, meId)),
   );
+  const [decryptSettled, setDecryptSettled] = useState(false);
+  // Quoted messages outside the loaded page, fetched + decrypted on demand for
+  // encrypted reply quotes.
+  const [quotedCache, setQuotedCache] = useState<Record<string, LocalMessage>>({});
   const [hasMore, setHasMore] = useState(initialFailed ? false : initialHasMore);
   const [messagesFailed, setMessagesFailed] = useState(initialFailed);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -390,12 +407,110 @@ export function ChatThreadScreen({
   const loadingMessagesRef = useRef(false);
   const resyncingRef = useRef(false);
 
+  // Decrypt any masked/locked encrypted rows held in state (initial server
+  // page, or rows that arrived before this browser had its key). Re-runs when
+  // the E2EE key epoch changes after auto-enrollment or recovery.
+  useEffect(() => {
+    setDecryptSettled(false);
+    if (isGroup) {
+      setDecryptSettled(true);
+      return;
+    }
+    const pending = messagesRef.current.filter(
+      (row) => row.e2ee_version === 1 && row.e2ee_locked && row.e2ee_ciphertext,
+    );
+    if (pending.length === 0) {
+      setDecryptSettled(true);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const results = new Map<string, { ok: boolean; text: string }>();
+      for (const row of pending) {
+        const ciphertext = row.e2ee_ciphertext;
+        if (!ciphertext || results.has(ciphertext)) continue;
+        results.set(
+          ciphertext,
+          await decryptEnvelopeForUser(meId, conversationId, ciphertext),
+        );
+      }
+      if (cancelled || !mountedRef.current) return;
+      setMessages((prev) =>
+        prev.map((row) => {
+          if (row.e2ee_version !== 1 || !row.e2ee_locked || !row.e2ee_ciphertext) return row;
+          const result = results.get(row.e2ee_ciphertext);
+          if (!result) return row;
+          return result.ok
+            ? {
+                ...row,
+                body: result.text,
+                e2ee_locked: false,
+                e2ee_ciphertext: null,
+              }
+            : { ...row, e2ee_locked: true };
+        }),
+      );
+      setDecryptSettled(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId, e2ee.epoch, isGroup, meId]);
+
+  // Resolve encrypted reply quotes whose target is not in the loaded page (or
+  // is still locked) by fetching that message and decrypting it locally.
+  const quoteAttemptsRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    if (isGroup) return;
+    const needed: string[] = [];
+    for (const row of messages) {
+      const id = row.reply_to_id;
+      if (!id || row.reply_deleted || row.reply_body) continue;
+      if (row.reply_e2ee_version !== 1) continue;
+      if (messages.some((item) => item.id === id)) continue;
+      if (quotedCache[id] && !quotedCache[id].e2ee_locked) continue;
+      if (quoteAttemptsRef.current.get(id) === e2ee.epoch) continue;
+      needed.push(id);
+    }
+    if (needed.length === 0) return;
+    let cancelled = false;
+    for (const id of needed) quoteAttemptsRef.current.set(id, e2ee.epoch);
+    void (async () => {
+      const fetched: Record<string, LocalMessage> = {};
+      for (const id of needed) {
+        try {
+          const raw = await fetchChatMessage(createClient(), id);
+          const decoded = await decryptChatMessage(meId, raw);
+          fetched[id] = toLocalMessage(decoded, meId);
+        } catch {
+          // Leave the placeholder; next epoch or reload retries.
+        }
+        if (cancelled) return;
+      }
+      if (cancelled || !mountedRef.current || Object.keys(fetched).length === 0) return;
+      setQuotedCache((prev) => ({ ...prev, ...fetched }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId, e2ee.epoch, isGroup, meId, messages, quotedCache]);
+
   const typingChannelRef = useRef<RealtimeChannel | null>(null);
   const typingTimeoutsRef = useRef<Map<string, number>>(new Map());
   const lastTypingSentRef = useRef(0);
   const typingActiveRef = useRef(false);
 
   const groupName = groupTitle || t("chat.groupFallbackName");
+  const e2eeBannerText =
+    isGroup || e2ee.status === "ready" || e2ee.status === "loading"
+      ? null
+      : e2ee.status === "needs_recovery"
+        ? t("chat.e2eeBannerNeedsRecovery")
+        : e2ee.status === "revoked"
+          ? t("chat.e2eeBannerRevoked")
+          : e2ee.status === "unavailable"
+            ? t("chat.e2eeBannerUnavailable")
+            : t("chat.e2eeBannerError");
   const name = isGroup
     ? groupName
     : otherUser.display_name || otherUser.username || t("app.name");
@@ -618,14 +733,27 @@ export function ChatThreadScreen({
       try {
         const supabase = createClient();
         let saved: ChatMessage;
+        let encryptedText = false;
 
         if (row.kind === "text") {
+          let outgoingBody = row.body;
+          if (!isGroup) {
+            // Direct-chat text (including shared location links) is encrypted
+            // per active device of both members before it ever reaches the DB.
+            outgoingBody = await e2ee.encryptText({
+              conversationId,
+              otherUserId: otherUser.id,
+              plaintext: row.body,
+            });
+            encryptedText = true;
+          }
           saved = await sendMessage(supabase, {
             conversationId,
             senderId: meId,
-            body: row.body,
+            body: outgoingBody,
             clientId: row.client_id,
             kind: "text",
+            e2eeVersion: encryptedText ? 1 : 0,
             replyToId: row.reply_to_id,
           });
         } else {
@@ -665,10 +793,22 @@ export function ChatThreadScreen({
           }
         }
 
+        let display = await decryptChatMessage(meId, saved);
+        if (encryptedText && display.e2ee_locked) {
+          // Keep my own optimistic plaintext if the local decrypt misses.
+          display = {
+            ...display,
+            body: row.body,
+            e2ee_ciphertext: saved.body,
+            e2ee_locked: false,
+          };
+        }
         if (!mountedRef.current) return;
-        setMessages((prev) => upsertServerMessage(prev, saved, meId));
-      } catch {
+        setComposerError(null);
+        setMessages((prev) => upsertServerMessage(prev, display, meId));
+      } catch (error) {
         if (!mountedRef.current) return;
+        if (isE2eeError(error)) setComposerError(t(e2eeErrorKey(error)));
         setMessages((prev) =>
           prev.map((row_) =>
             row_.key === row.key && row_.status === "pending"
@@ -678,7 +818,7 @@ export function ChatThreadScreen({
         );
       }
     },
-    [conversationId, meId],
+    [conversationId, e2ee, isGroup, meId, otherUser.id],
   );
 
   function clearPendingMedia() {
@@ -736,6 +876,9 @@ export function ChatThreadScreen({
         seq: null,
         kind: "audio",
         body: "",
+        e2ee_version: 0,
+        e2ee_ciphertext: null,
+        e2ee_locked: false,
         client_id: clientId,
         media_path: null,
         media_mime: mime,
@@ -803,7 +946,14 @@ export function ChatThreadScreen({
         return;
       }
 
-      const hadNew = page.messages.some(
+      // Decrypt encrypted rows before they enter the message list so raw
+      // envelopes never render as bubble text.
+      const decodedMessages = isGroup
+        ? page.messages
+        : await decryptChatMessages(meId, page.messages);
+      if (!mountedRef.current) return;
+
+      const hadNew = decodedMessages.some(
         (message) => !hasServerMessage(messagesRef.current, message, meId),
       );
 
@@ -815,21 +965,21 @@ export function ChatThreadScreen({
         setMessages((prev) =>
           mergeServerMessages(
             prev.filter((row) => row.seq === null),
-            page.messages,
+            decodedMessages,
             meId,
           ),
         );
         setHasMore(page.hasMore);
         if (nearBottomRef.current) scrollAfterRenderRef.current = "bottom";
         else setShowNewPill(true);
-        const newestSeq = page.messages.reduce((max, row) => Math.max(max, row.seq), 0);
+        const newestSeq = decodedMessages.reduce((max, row) => Math.max(max, row.seq), 0);
         const nextMax = Math.max(maxSeqRef.current, newestSeq);
         maxSeqRef.current = nextMax;
         if (document.visibilityState === "visible" && nextMax > 0) {
           markReadRef.current(nextMax);
         }
       } else {
-        setMessages((prev) => mergeServerMessages(prev, page.messages, meId));
+        setMessages((prev) => mergeServerMessages(prev, decodedMessages, meId));
         setHasMore((prev) =>
           loadedOlderRef.current === 0 ? page.hasMore : page.hasMore ? prev : false,
         );
@@ -949,6 +1099,10 @@ export function ChatThreadScreen({
     (updated: ChatMessage) => {
       if (updated.conversation_id !== conversationId) return;
       const known = messagesRef.current.some((row) => row.id === updated.id);
+      setQuotedCache((prev) => {
+        if (!prev[updated.id]) return prev;
+        return { ...prev, [updated.id]: toLocalMessage(updated, meId) };
+      });
       if (!known) return;
 
       setMessages((prev) => {
@@ -957,6 +1111,7 @@ export function ChatThreadScreen({
             ? {
                 ...row,
                 reply_body: updated.deleted_at ? null : updated.body || null,
+                reply_e2ee_version: updated.deleted_at ? 0 : updated.e2ee_version,
                 reply_kind: updated.kind,
                 reply_deleted: Boolean(updated.deleted_at),
               }
@@ -1026,17 +1181,26 @@ export function ChatThreadScreen({
         .on("broadcast", { event: "message" }, (broadcast) => {
           if (cancelled) return;
           const parsed = mapPayloadMessage(broadcast.payload);
-          if (parsed) handleIncomingMessage(parsed);
+          if (!parsed) return;
+          void decryptChatMessage(meId, parsed).then((decoded) => {
+            if (!cancelled) handleIncomingMessage(decoded);
+          });
         })
         .on("broadcast", { event: "message_edit" }, (broadcast) => {
           if (cancelled) return;
           const parsed = mapPayloadMessage(broadcast.payload);
-          if (parsed) handleIncomingUpdate(parsed);
+          if (!parsed) return;
+          void decryptChatMessage(meId, parsed).then((decoded) => {
+            if (!cancelled) handleIncomingUpdate(decoded);
+          });
         })
         .on("broadcast", { event: "message_delete" }, (broadcast) => {
           if (cancelled) return;
           const parsed = mapPayloadMessage(broadcast.payload);
-          if (parsed) handleIncomingUpdate(parsed);
+          if (!parsed) return;
+          void decryptChatMessage(meId, parsed).then((decoded) => {
+            if (!cancelled) handleIncomingUpdate(decoded);
+          });
         })
         .on("broadcast", { event: "reaction" }, (broadcast) => {
           if (cancelled) return;
@@ -1190,6 +1354,18 @@ export function ChatThreadScreen({
 
   async function saveEdit() {
     if (!editTarget || savingEdit) return;
+    if (editTarget.e2ee_version === 1 && e2ee.status !== "ready") {
+      setComposerError(
+        t(
+          e2ee.status === "needs_recovery"
+            ? "e2ee.errorNeedsRecovery"
+            : e2ee.status === "revoked"
+              ? "e2ee.errorDeviceRevoked"
+              : "e2ee.errorNotReady",
+        ),
+      );
+      return;
+    }
     const trimmed = body.trim();
     if (editTarget.kind === "text" && trimmed.length === 0) {
       setComposerError(t("chat.editEmpty"));
@@ -1203,7 +1379,26 @@ export function ChatThreadScreen({
     setSavingEdit(true);
     setComposerError(null);
     try {
-      const saved = await editMessage(createClient(), editTarget.id, trimmed);
+      let outgoingBody = trimmed;
+      if (editTarget.e2ee_version === 1) {
+        // Encrypted rows stay encrypted: every edit re-encrypts with a fresh
+        // content key for all current active devices.
+        outgoingBody = await e2ee.encryptText({
+          conversationId,
+          otherUserId: otherUser.id,
+          plaintext: trimmed,
+        });
+      }
+      const savedRaw = await editMessage(createClient(), editTarget.id, outgoingBody);
+      let saved = await decryptChatMessage(meId, savedRaw);
+      if (editTarget.e2ee_version === 1 && saved.e2ee_locked) {
+        saved = {
+          ...saved,
+          body: trimmed,
+          e2ee_ciphertext: savedRaw.body,
+          e2ee_locked: false,
+        };
+      }
       if (!mountedRef.current) return;
       setMessages((prev) => {
         const withReplies = prev.map((row) =>
@@ -1211,6 +1406,7 @@ export function ChatThreadScreen({
             ? {
                 ...row,
                 reply_body: saved.deleted_at ? null : saved.body || null,
+                reply_e2ee_version: saved.deleted_at ? 0 : saved.e2ee_version,
                 reply_kind: saved.kind,
                 reply_deleted: Boolean(saved.deleted_at),
               }
@@ -1224,8 +1420,12 @@ export function ChatThreadScreen({
       setBody(restoredDraft);
       setComposerError(null);
       focusComposer();
-    } catch {
-      if (mountedRef.current) setComposerError(t("chat.editError"));
+    } catch (error) {
+      if (mountedRef.current) {
+        setComposerError(
+          isE2eeError(error) ? t(e2eeErrorKey(error)) : t("chat.editError"),
+        );
+      }
     } finally {
       if (mountedRef.current) setSavingEdit(false);
     }
@@ -1261,6 +1461,9 @@ export function ChatThreadScreen({
         seq: null,
         kind: media.kind,
         body: trimmed,
+        e2ee_version: 0,
+        e2ee_ciphertext: null,
+        e2ee_locked: false,
         client_id: clientId,
         media_path: null,
         media_mime: media.mime,
@@ -1294,6 +1497,19 @@ export function ChatThreadScreen({
     // Plain text message.
     if (!trimmed) return;
 
+    if (!isGroup && e2ee.status !== "ready") {
+      setComposerError(
+        t(
+          e2ee.status === "needs_recovery"
+            ? "e2ee.errorNeedsRecovery"
+            : e2ee.status === "revoked"
+              ? "e2ee.errorDeviceRevoked"
+              : "e2ee.errorNotReady",
+        ),
+      );
+      return;
+    }
+
     const clientId = crypto.randomUUID();
     const key = `c:${clientId}`;
     const replyFields = buildReplyFields(replyTarget, meId, name);
@@ -1305,6 +1521,9 @@ export function ChatThreadScreen({
       seq: null,
       kind: "text",
       body: trimmed,
+      e2ee_version: isGroup ? 0 : 1,
+      e2ee_ciphertext: null,
+      e2ee_locked: false,
       client_id: clientId,
       media_path: null,
       media_mime: null,
@@ -1412,7 +1631,12 @@ export function ChatThreadScreen({
     setReplyTargetKey(null);
     clearPendingMedia();
     previousDraftRef.current = body;
-    setEditTarget({ key: message.key, id: message.id, kind: message.kind });
+    setEditTarget({
+      key: message.key,
+      id: message.id,
+      kind: message.kind,
+      e2ee_version: message.e2ee_version,
+    });
     setBody(message.body);
     setComposerError(null);
     stopTyping();
@@ -1525,6 +1749,9 @@ export function ChatThreadScreen({
       seq: null,
       kind: "text",
       body: text,
+      e2ee_version: isGroup ? 0 : 1,
+      e2ee_ciphertext: null,
+      e2ee_locked: false,
       client_id: clientId,
       media_path: null,
       media_mime: null,
@@ -1554,6 +1781,19 @@ export function ChatThreadScreen({
     setAttachmentOpen(false);
     if (locationPending) return;
     setComposerError(null);
+
+    if (!isGroup && e2ee.status !== "ready") {
+      setComposerError(
+        t(
+          e2ee.status === "needs_recovery"
+            ? "e2ee.errorNeedsRecovery"
+            : e2ee.status === "revoked"
+              ? "e2ee.errorDeviceRevoked"
+              : "e2ee.errorNotReady",
+        ),
+      );
+      return;
+    }
 
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setComposerError(t("chat.locationUnsupported"));
@@ -1626,11 +1866,12 @@ export function ChatThreadScreen({
     setMessagesFailed(false);
     try {
       const page = await fetchMessagesPage(createClient(), conversationId, null);
+      const decodedMessages = isGroup ? page.messages : await decryptChatMessages(meId, page.messages);
       if (!mountedRef.current) return;
       loadedOlderRef.current = 0;
       setMessages((prev) => {
         const localOnly = prev.filter((row) => row.seq === null);
-        return sortLocalMessages(mergeServerMessages(localOnly, page.messages, meId));
+        return sortLocalMessages(mergeServerMessages(localOnly, decodedMessages, meId));
       });
       setHasMore(page.hasMore);
       setLoadOlderFailed(false);
@@ -1659,11 +1900,12 @@ export function ChatThreadScreen({
     setLoadOlderFailed(false);
     try {
       const page = await fetchMessagesPage(createClient(), conversationId, oldest.seq);
+      const decodedMessages = isGroup ? page.messages : await decryptChatMessages(meId, page.messages);
       if (!mountedRef.current) return;
 
       preserveScrollRef.current = beforeScroll;
       loadedOlderRef.current += 1;
-      setMessages((prev) => mergeServerMessages(prev, page.messages, meId));
+      setMessages((prev) => mergeServerMessages(prev, decodedMessages, meId));
       setHasMore(page.hasMore);
     } catch {
       preserveScrollRef.current = null;
@@ -1672,7 +1914,7 @@ export function ChatThreadScreen({
       loadingOlderRef.current = false;
       if (mountedRef.current) setLoadingOlder(false);
     }
-  }, [conversationId, hasMore, meId]);
+  }, [conversationId, hasMore, isGroup, meId]);
 
   // Build the day separators for the messages currently on screen.
   const timeline = useMemo(() => {
@@ -1739,10 +1981,34 @@ export function ChatThreadScreen({
         : message.reply_sender_id
           ? userNameFor(message.reply_sender_id)
           : name;
-    const replyPreview = message.reply_deleted
-      ? t("chat.replyDeleted")
-      : messagePreviewText(message.reply_kind ?? "text", message.reply_body) ||
+    const quotedMessage = message.reply_to_id
+      ? (messages.find((row) => row.id === message.reply_to_id) ??
+        quotedCache[message.reply_to_id] ??
+        null)
+      : null;
+    let replyPreview: string;
+    if (message.reply_deleted) {
+      replyPreview = t("chat.replyDeleted");
+    } else if (message.reply_body) {
+      replyPreview =
+        messagePreviewText(message.reply_kind ?? "text", message.reply_body) ||
         t("chat.replyUnavailable");
+    } else if (quotedMessage) {
+      // Encrypted replies carry no server-side quote preview; resolve it from
+      // the decrypted message already loaded in this thread.
+      replyPreview = quotedMessage.deleted_at
+        ? t("chat.replyDeleted")
+        : quotedMessage.e2ee_locked
+          ? t("chat.replyEncryptedLocked")
+          : messagePreviewText(quotedMessage.kind, quotedMessage.body) ||
+            (quotedMessage.e2ee_version === 1
+              ? t("chat.replyEncryptedUnavailable")
+              : t("chat.replyUnavailable"));
+    } else if (message.reply_e2ee_version === 1) {
+      replyPreview = t("chat.replyEncryptedUnavailable");
+    } else {
+      replyPreview = t("chat.replyUnavailable");
+    }
 
     return (
       <div
@@ -1874,7 +2140,19 @@ export function ChatThreadScreen({
     } else {
       const textBlock =
         message.kind === "text" ? (
-          failed ? (
+          message.e2ee_locked ? (
+            <span
+              data-e2ee-locked="true"
+              data-e2ee-pending={!decryptSettled ? "true" : "false"}
+              className={cn(
+                "flex items-start gap-1.5 text-[13px] leading-snug italic",
+                mine && !failed ? "text-primary-foreground/85" : "text-muted",
+              )}
+            >
+              <LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {decryptSettled ? t("chat.encryptedLocked") : t("chat.decrypting")}
+            </span>
+          ) : failed ? (
             <span className="block text-[15px] leading-snug break-words whitespace-pre-wrap">
               {message.body}
             </span>
@@ -1925,6 +2203,9 @@ export function ChatThreadScreen({
         data-message-kind={message.kind}
         data-message-status={message.status}
         data-message-deleted={deleted ? "true" : "false"}
+        data-message-e2ee={
+          message.e2ee_version === 1 ? (message.e2ee_locked ? "locked" : "decrypted") : "plain"
+        }
         data-mine={mine ? "true" : "false"}
         className={cn("flex items-end gap-0.5", mine ? "justify-end" : "justify-start")}
       >
@@ -1958,6 +2239,12 @@ export function ChatThreadScreen({
               )}
             >
               {message.edited_at && !deleted ? <span>{t("chat.edited")}</span> : null}
+              {message.e2ee_version === 1 && !deleted ? (
+                <>
+                  <LockIcon className="h-3 w-3" />
+                  <span className="sr-only">{t("chat.encrypted")}</span>
+                </>
+              ) : null}
               <span>{time}</span>
               {renderMessageStatus(message)}
             </span>
@@ -2005,7 +2292,9 @@ export function ChatThreadScreen({
   const replyPreviewText = replyTarget
     ? replyTarget.deleted_at
       ? t("chat.replyDeleted")
-      : messagePreviewText(replyTarget.kind, replyTarget.body) || t("chat.replyUnavailable")
+      : replyTarget.e2ee_locked
+        ? t("chat.replyEncryptedLocked")
+        : messagePreviewText(replyTarget.kind, replyTarget.body) || t("chat.replyUnavailable")
     : "";
 
   return (
@@ -2037,20 +2326,40 @@ export function ChatThreadScreen({
                 </h1>
                 <p
                   data-typing={typing ? "true" : "false"}
-                  className="truncate text-xs leading-tight text-muted"
+                  className={cn(
+                    "text-xs leading-tight text-muted",
+                    typing || isGroup ? "truncate" : "min-w-0",
+                  )}
                 >
-                  {typing
-                    ? typingLabel
-                    : isGroup
-                      ? t(
-                          (members.length > 0 ? members.length : memberCountState) === 1
-                            ? "group.memberCountOne"
-                            : "group.memberCount",
-                          {
-                            count: members.length > 0 ? members.length : memberCountState,
-                          },
-                        )
-                      : t("post.handle", { username: otherUser.username })}
+                  {typing ? (
+                    typingLabel
+                  ) : isGroup ? (
+                    t(
+                      (members.length > 0 ? members.length : memberCountState) === 1
+                        ? "group.memberCountOne"
+                        : "group.memberCount",
+                      {
+                        count: members.length > 0 ? members.length : memberCountState,
+                      },
+                    )
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate">
+                        {t("post.handle", { username: otherUser.username })}
+                      </span>
+                      <span aria-hidden="true" className="shrink-0">
+                        ·
+                      </span>
+                      <span
+                        data-e2ee-indicator="direct"
+                        data-e2ee-status={e2ee.status}
+                        className="inline-flex shrink-0 items-center gap-0.5 font-medium text-primary"
+                      >
+                        <LockIcon className="h-3 w-3" />
+                        {t("chat.encrypted")}
+                      </span>
+                    </span>
+                  )}
                 </p>
               </div>
               {isGroup ? (
@@ -2069,6 +2378,31 @@ export function ChatThreadScreen({
         )}
       >
         <div className="relative flex min-h-0 flex-1 flex-col">
+          {isGroup ? (
+            <div
+              data-e2ee-indicator="group-plain"
+              role="note"
+              className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border/60 bg-surface/50 px-3 py-1.5 text-center text-[11px] leading-snug text-muted"
+            >
+              <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>{t("chat.groupNotEncrypted")}</span>
+            </div>
+          ) : e2eeBannerText ? (
+            <div
+              data-e2ee-banner={e2ee.status}
+              role="note"
+              className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-warning/10 px-3 py-2 text-xs leading-snug text-foreground"
+            >
+              <LockIcon className="h-3.5 w-3.5 shrink-0 text-warning" />
+              <span className="min-w-0 flex-1">{e2eeBannerText}</span>
+              <Link
+                href="/settings/encryption"
+                className="press inline-flex h-11 shrink-0 items-center rounded-full px-3 text-xs font-semibold text-primary hover:bg-surface"
+              >
+                {t("chat.e2eeBannerAction")}
+              </Link>
+            </div>
+          ) : null}
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -2449,6 +2783,7 @@ export function ChatThreadScreen({
         onClose={() => setAttachmentOpen(false)}
         onPick={handlePickAttachment}
         onPickLocation={handlePickLocation}
+        notice={!isGroup ? t("chat.mediaNotEncrypted") : null}
       />
 
       <MessageActionSheet

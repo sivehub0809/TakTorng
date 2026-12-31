@@ -7,6 +7,7 @@ import { Avatar } from "@/components/app/avatar";
 import { useChats } from "@/components/chat/chats-provider";
 import { XIcon } from "@/components/ui/icons";
 import { showChatBrowserNotification } from "@/lib/chat/alerts";
+import { decryptChatMessage } from "@/lib/chat/e2ee";
 import { messagePreviewText } from "@/lib/chat/messages";
 import { fetchConversationsPage, fetchMessagesPage } from "@/lib/chat/query";
 import type { ChatRealtimeEvent } from "@/lib/chat/types";
@@ -66,7 +67,7 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
   }, [clearTimer]);
 
   const presentAlert = useCallback(
-    (event: ChatRealtimeEvent) => {
+    async (event: ChatRealtimeEvent) => {
       if (!userId) return;
       const message = event.message;
       if (!message || message.sender_id === userId) return;
@@ -81,11 +82,25 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
         message.sender_username ||
         sender?.username ||
         t("chat.someone");
-      const previewBody = messagePreviewText(message.kind, message.body);
       const conversationId = message.conversation_id;
       const visible = document.visibilityState === "visible";
       const viewingThread = visible && activeRef.current === conversationId;
       if (viewingThread) return;
+
+      // Decrypt encrypted chat alerts with this device's key; any failure falls
+      // back to a generic preview so ciphertext is never shown.
+      let previewBody: string;
+      if (message.e2ee_version === 1) {
+        const resolved = await decryptChatMessage(userId, message);
+        previewBody = resolved.e2ee_locked
+          ? t("push.encryptedMessage")
+          : messagePreviewText(resolved.kind, resolved.body) || t("push.encryptedMessage");
+        if (document.visibilityState === "visible" && activeRef.current === conversationId) {
+          return;
+        }
+      } else {
+        previewBody = messagePreviewText(message.kind, message.body);
+      }
 
       const name = isGroup
         ? event.conversation_title || t("chat.groupFallbackName")
@@ -154,7 +169,7 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
           )
           .reverse();
         for (const message of missed) {
-          presentAlert({
+          await presentAlert({
             kind: "message",
             conversation_id: message.conversation_id,
             conversation_kind: conversation.kind,
@@ -187,7 +202,7 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
         return;
       }
       if (event.kind !== "message") return;
-      presentAlert(event);
+      void presentAlert(event);
     });
   }, [catchUp, presentAlert, subscribe, userId]);
 
