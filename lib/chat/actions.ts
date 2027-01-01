@@ -119,20 +119,25 @@ export async function sendMessage(
   supabase: SupabaseClient,
   input: SendMessageInput,
 ): Promise<ChatMessage> {
-  const { error } = await supabase.from("messages").insert({
-    conversation_id: input.conversationId,
-    sender_id: input.senderId,
-    body: input.body,
-    e2ee_version: input.e2eeVersion === 1 ? 1 : 0,
-    client_id: input.clientId,
-    kind: input.kind,
-    reply_to_id: input.replyToId ?? null,
-    media_path: input.mediaPath ?? null,
-    media_mime: input.mediaMime ?? null,
-    media_duration_ms: input.mediaDurationMs ?? null,
-    media_width: input.mediaWidth ?? null,
-    media_height: input.mediaHeight ?? null,
-  });
+  // Insert and return the generated id in one round trip.
+  const { data: inserted, error } = await supabase
+    .from("messages")
+    .insert({
+      conversation_id: input.conversationId,
+      sender_id: input.senderId,
+      body: input.body,
+      e2ee_version: input.e2eeVersion === 1 ? 1 : 0,
+      client_id: input.clientId,
+      kind: input.kind,
+      reply_to_id: input.replyToId ?? null,
+      media_path: input.mediaPath ?? null,
+      media_mime: input.mediaMime ?? null,
+      media_duration_ms: input.mediaDurationMs ?? null,
+      media_width: input.mediaWidth ?? null,
+      media_height: input.mediaHeight ?? null,
+    })
+    .select("id")
+    .maybeSingle();
 
   let messageId: string | null = null;
 
@@ -148,13 +153,6 @@ export async function sendMessage(
     messageId = (existing as { id?: string } | null)?.id ?? null;
     if (!messageId) throw error;
   } else {
-    const { data: inserted, error: fetchIdError } = await supabase
-      .from("messages")
-      .select("id")
-      .eq("sender_id", input.senderId)
-      .eq("client_id", input.clientId)
-      .maybeSingle();
-    if (fetchIdError) throw fetchIdError;
     messageId = (inserted as { id?: string } | null)?.id ?? null;
   }
 

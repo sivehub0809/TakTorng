@@ -144,7 +144,9 @@ export function ChatsProvider({ userId, initialUnreadCount, children }: ChatsPro
 
       // Invalidate any in-flight recount that started before this event.
       sequenceRef.current += 1;
-      scheduleRefresh();
+      // My own message never changes my unread count; skip the extra query.
+      const ownMessage = kind === "message" && payload.sender_id === userId;
+      if (!ownMessage) scheduleRefresh();
 
       if (kind === "message") {
         const message = mapPayloadMessage(payload) ?? undefined;

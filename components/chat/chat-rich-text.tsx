@@ -1,5 +1,7 @@
 "use client";
 
+import { memo } from "react";
+
 import { tokenizeChatText } from "@/lib/chat/text";
 import { cn } from "@/lib/cn";
 
@@ -12,7 +14,7 @@ interface ChatRichTextProps {
  * Renders a message body as plain text (never HTML) with http(s)/www links
  * turned into safe external anchors. Newlines and spacing are preserved.
  */
-export function ChatRichText({ text, className }: ChatRichTextProps) {
+export const ChatRichText = memo(function ChatRichText({ text, className }: ChatRichTextProps) {
   const tokens = tokenizeChatText(text);
 
   return (
@@ -35,4 +37,4 @@ export function ChatRichText({ text, className }: ChatRichTextProps) {
       )}
     </span>
   );
-}
+});

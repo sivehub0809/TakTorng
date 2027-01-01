@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,7 +12,6 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -37,7 +37,6 @@ import {
   CheckCheckIcon,
   CheckIcon,
   ClockIcon,
-  LockIcon,
   MicIcon,
   MoreIcon,
   PencilIcon,
@@ -45,7 +44,6 @@ import {
   ReplyIcon,
   SendIcon,
   TrashIcon,
-  UnlockIcon,
   UsersIcon,
   XIcon,
 } from "@/components/ui/icons";
@@ -111,7 +109,7 @@ import type {
 } from "@/lib/chat/types";
 import { cn } from "@/lib/cn";
 import { isE2eeError } from "@/lib/e2ee/errors";
-import { decryptEnvelopeForUser } from "@/lib/e2ee/service";
+import { decryptEnvelopeForUser, primeDecryptCache } from "@/lib/e2ee/service";
 import { t } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -305,6 +303,346 @@ function MessageListSkeleton() {
   );
 }
 
+interface MessageRowProps {
+  message: LocalMessage;
+  meId: string;
+  isGroup: boolean;
+  senderName: string;
+  otherName: string;
+  replyName: string;
+  quotedMessage: LocalMessage | null;
+  readThreshold: number;
+  displayTimeZone: string | undefined;
+  decryptSettled: boolean;
+  onOpenOptions: (key: string) => void;
+  onRetry: (key: string) => void;
+  onReaction: (message: LocalMessage, emoji: string) => void;
+  onOpenImage: (url: string) => void;
+}
+
+/**
+ * One message bubble, memoized so typing in the composer (or unrelated
+ * state changes) never re-renders or re-tokenizes the whole history.
+ */
+const MessageRow = memo(function MessageRow({
+  message,
+  meId,
+  isGroup,
+  senderName,
+  otherName,
+  replyName,
+  quotedMessage,
+  readThreshold,
+  displayTimeZone,
+  decryptSettled,
+  onOpenOptions,
+  onRetry,
+  onReaction,
+  onOpenImage,
+}: MessageRowProps) {
+  const mine = message.sender_id === meId;
+  const failed = message.status === "failed";
+  const deleted = Boolean(message.deleted_at);
+  const time = formatMessageTime(message.created_at, displayTimeZone);
+  const hasVisualMedia = message.kind !== "text" && !deleted;
+  const isMediaBubble = hasVisualMedia;
+
+  const bubbleClass = cn(
+    "flex max-w-full min-w-0 flex-col text-left",
+    deleted
+      ? "rounded-2xl border border-border bg-surface/70 px-3.5 py-2 text-muted"
+      : cn(
+          "rounded-2xl",
+          mine ? "rounded-br-md" : "rounded-bl-md",
+          failed
+            ? "border border-danger/40 bg-danger/10 text-foreground"
+            : mine
+              ? "bubble-mine text-primary-foreground"
+              : "glass-bubble text-foreground",
+          isMediaBubble ? "p-1.5" : "px-3.5 py-2",
+        ),
+  );
+
+  const metaTone =
+    mine && !failed && !deleted ? "text-primary-foreground/80" : "text-muted";
+
+  const retryType =
+    message.kind === "text"
+      ? message.body || t("chat.previewImage")
+      : kindLabel(message.kind) || t("chat.previewImage");
+
+  const showOptions = !deleted && message.id !== null;
+  const optionsButton = showOptions ? (
+    <button
+      type="button"
+      onClick={() => onOpenOptions(message.key)}
+      aria-label={t("chat.messageOptions")}
+      data-message-options={message.key}
+      className="press flex h-11 w-11 shrink-0 items-center justify-center self-end rounded-full text-muted hover:text-foreground"
+    >
+      <MoreIcon className="h-4 w-4" />
+    </button>
+  ) : null;
+
+  let statusNode: React.ReactNode = null;
+  if (message.sender_id === meId) {
+    if (message.status === "pending") {
+      statusNode = (
+        <>
+          <ClockIcon className="h-3.5 w-3.5" />
+          <span className="sr-only">{t("chat.statusPending")}</span>
+        </>
+      );
+    } else if (message.status === "failed") {
+      statusNode = <span className="sr-only">{t("chat.statusFailed")}</span>;
+    } else {
+      const read = message.seq !== null && readThreshold >= message.seq;
+      statusNode = read ? (
+        <>
+          <CheckCheckIcon className="h-4 w-4" />
+          <span className="sr-only">{t("chat.statusRead")}</span>
+        </>
+      ) : (
+        <>
+          <CheckIcon className="h-3.5 w-3.5" />
+          <span className="sr-only">{t("chat.statusSent")}</span>
+        </>
+      );
+    }
+  }
+
+  let replyQuote: React.ReactNode = null;
+  if (message.reply_to_id) {
+    const bubbleTone =
+      mine && !failed && !deleted ? "text-primary-foreground" : "text-foreground";
+    let replyPreview: string;
+    if (message.reply_deleted) {
+      replyPreview = t("chat.replyDeleted");
+    } else if (message.reply_body) {
+      replyPreview =
+        messagePreviewText(message.reply_kind ?? "text", message.reply_body) ||
+        t("chat.replyUnavailable");
+    } else if (quotedMessage) {
+      replyPreview = quotedMessage.deleted_at
+        ? t("chat.replyDeleted")
+        : quotedMessage.e2ee_locked
+          ? t("chat.replyEncryptedLocked")
+          : messagePreviewText(quotedMessage.kind, quotedMessage.body) ||
+            (quotedMessage.e2ee_version === 1
+              ? t("chat.replyEncryptedUnavailable")
+              : t("chat.replyUnavailable"));
+    } else if (message.reply_e2ee_version === 1) {
+      replyPreview = t("chat.replyEncryptedUnavailable");
+    } else {
+      replyPreview = t("chat.replyUnavailable");
+    }
+    replyQuote = (
+      <div
+        data-reply-quote="true"
+        className={cn(
+          "rounded-lg border-l-2 px-2 py-1",
+          mine && !failed && !deleted
+            ? "border-primary-foreground/70 bg-primary-foreground/15"
+            : "border-primary bg-background/60",
+        )}
+      >
+        <span
+          className={cn(
+            "block truncate text-[11px] leading-tight font-semibold",
+            bubbleTone,
+          )}
+        >
+          {replyName}
+        </span>
+        <span
+          className={cn(
+            "mt-0.5 line-clamp-2 block text-xs leading-snug break-words",
+            mine && !failed && !deleted ? "text-primary-foreground/85" : "text-muted",
+          )}
+        >
+          {replyPreview}
+        </span>
+      </div>
+    );
+  }
+
+  let reactionsNode: React.ReactNode = null;
+  if (!message.deleted_at && message.reactions.length > 0) {
+    const groups = groupReactions(message.reactions, meId);
+    reactionsNode = (
+      <div
+        role="group"
+        aria-label={t("chat.reactionsAria")}
+        className="mt-0.5 flex flex-wrap items-center gap-0.5"
+      >
+        {groups.map((group) => (
+          <button
+            key={group.emoji}
+            type="button"
+            onClick={() => onReaction(message, group.emoji)}
+            disabled={!message.id}
+            aria-pressed={group.mine}
+            aria-label={
+              group.mine
+                ? t("chat.reactionRemoveAria", { emoji: group.emoji })
+                : t("chat.reactionAriaCount", { emoji: group.emoji, count: group.count })
+            }
+            data-reaction-chip={group.emoji}
+            className="press flex h-11 min-w-11 items-center justify-center rounded-full disabled:cursor-default"
+          >
+            <span
+              className={cn(
+                "flex h-7 items-center gap-1 rounded-full px-2 text-xs leading-none font-semibold",
+                group.mine
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                  : "bg-surface text-foreground ring-1 ring-border/60",
+              )}
+            >
+              <span aria-hidden="true" className="text-sm leading-none">
+                {group.emoji}
+              </span>
+              <span className="tabular-nums">{group.count}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  let content: React.ReactNode;
+  if (deleted) {
+    content = (
+      <span className="flex items-center gap-1.5 text-sm leading-snug text-muted italic">
+        <TrashIcon className="h-4 w-4 shrink-0" />
+        {t("chat.deletedMessage")}
+      </span>
+    );
+  } else {
+    const textBlock =
+      message.kind === "text" ? (
+        message.e2ee_locked ? (
+          <span
+            data-e2ee-locked="true"
+            data-e2ee-pending={!decryptSettled ? "true" : "false"}
+            className={cn(
+              "flex items-start text-[13px] leading-snug italic",
+              mine && !failed ? "text-primary-foreground/85" : "text-muted",
+            )}
+          >
+            {decryptSettled ? t("chat.messageUnavailable") : t("chat.decrypting")}
+          </span>
+        ) : failed ? (
+          <span className="block text-[15px] leading-snug break-words whitespace-pre-wrap">
+            {message.body}
+          </span>
+        ) : (
+          <ChatRichText text={message.body} className="block text-[15px] leading-snug" />
+        )
+      ) : (
+        <>
+          <ChatMediaContent
+            message={message}
+            otherName={otherName}
+            mine={mine && !failed}
+            onOpenImage={onOpenImage}
+          />
+          {message.body.trim() ? (
+            <div className="mt-1.5 px-1.5">
+              {failed ? (
+                <span className="block text-[15px] leading-snug break-words whitespace-pre-wrap">
+                  {message.body}
+                </span>
+              ) : (
+                <ChatRichText text={message.body} className="block text-[15px] leading-snug" />
+              )}
+            </div>
+          ) : null}
+        </>
+      );
+
+    content = (
+      <>
+        {message.reply_to_id ? (
+          <div className={cn("mb-1.5", isMediaBubble && "mx-1 mt-1")}>{replyQuote}</div>
+        ) : null}
+        {textBlock}
+      </>
+    );
+  }
+
+  return (
+    <div
+      data-message-key={message.key}
+      data-message-id={message.id ?? undefined}
+      data-message-client-id={message.client_id}
+      data-message-seq={message.seq ?? undefined}
+      data-message-kind={message.kind}
+      data-message-status={message.status}
+      data-message-deleted={deleted ? "true" : "false"}
+      data-message-e2ee={
+        message.e2ee_version === 1 ? (message.e2ee_locked ? "locked" : "decrypted") : "plain"
+      }
+      data-mine={mine ? "true" : "false"}
+      className={cn("flex items-end gap-0.5", mine ? "justify-end" : "justify-start")}
+    >
+      {mine && optionsButton}
+      <div
+        className={cn(
+          "flex min-w-0 max-w-[78%] flex-col",
+          mine ? "items-end" : "items-start",
+        )}
+      >
+        <div className={bubbleClass}>
+          {isGroup && !mine ? (
+            <span
+              data-sender-name="true"
+              className={cn(
+                "block max-w-full truncate text-xs leading-tight font-semibold",
+                deleted ? "mb-1 text-muted" : "text-primary",
+                isMediaBubble && "px-1.5 pt-0.5",
+                !deleted && !isMediaBubble && "mb-0.5",
+              )}
+            >
+              {senderName}
+            </span>
+          ) : null}
+          {content}
+          <span
+            className={cn(
+              "mt-1 flex items-center justify-end gap-1 text-[10px] leading-none",
+              isMediaBubble && "px-1.5 pb-0.5",
+              metaTone,
+            )}
+          >
+            {message.edited_at && !deleted ? <span>{t("chat.edited")}</span> : null}
+            <span>{time}</span>
+            {statusNode}
+          </span>
+
+          {failed ? (
+            <button
+              type="button"
+              onClick={() => onRetry(message.key)}
+              aria-label={
+                message.kind === "text"
+                  ? t("chat.retryFailedAria", { body: message.body })
+                  : t("chat.retryMediaAria", { type: retryType })
+              }
+              data-retry-message={message.key}
+              className="press mt-1.5 flex min-h-11 w-full items-center gap-1.5 rounded-xl bg-danger/10 px-2.5 py-2 text-left text-xs leading-snug font-semibold text-danger hover:bg-danger/15"
+            >
+              <ClockIcon className="h-4 w-4 shrink-0" />
+              {t("chat.failedTapRetry")}
+            </button>
+          ) : null}
+        </div>
+        {reactionsNode}
+      </div>
+      {!mine && optionsButton}
+    </div>
+  );
+});
+
 /**
  * 1:1 rich chat thread: server-seeded newest page (oldest first on screen),
  * optimistic send for text/photos/videos/voice notes with pending / sent /
@@ -333,7 +671,12 @@ export function ChatThreadScreen({
 }: ChatThreadScreenProps) {
   const router = useRouter();
   const { refreshUnread, setActiveConversationId, subscribe } = useChats();
-  const e2ee = useE2ee();
+  const {
+    encryptText,
+    enabled: encryptionEnabled,
+    status: e2eeStatus,
+    epoch: e2eeEpoch,
+  } = useE2ee();
   const isGroup = kind === "group";
   // The server renders timestamps in UTC; during SSR and the hydration render
   // the client does the same, then switches to the viewer's local timezone.
@@ -406,6 +749,8 @@ export function ChatThreadScreen({
   const loadedOlderRef = useRef(0);
   const loadingMessagesRef = useRef(false);
   const resyncingRef = useRef(false);
+  const lastSyncAtRef = useRef(initialNow);
+  const subscribedOnceRef = useRef(false);
 
   // Decrypt any masked/locked encrypted rows held in state (initial server
   // page, or rows that arrived before this browser had its key). Re-runs when
@@ -425,15 +770,23 @@ export function ChatThreadScreen({
     }
     let cancelled = false;
     void (async () => {
-      const results = new Map<string, { ok: boolean; text: string }>();
-      for (const row of pending) {
-        const ciphertext = row.e2ee_ciphertext;
-        if (!ciphertext || results.has(ciphertext)) continue;
-        results.set(
-          ciphertext,
-          await decryptEnvelopeForUser(meId, conversationId, ciphertext),
-        );
-      }
+      const uniqueCiphertexts = Array.from(
+        new Set(
+          pending
+            .map((row) => row.e2ee_ciphertext)
+            .filter((value): value is string => Boolean(value)),
+        ),
+      );
+      const settled = await Promise.all(
+        uniqueCiphertexts.map(
+          async (ciphertext) =>
+            [
+              ciphertext,
+              await decryptEnvelopeForUser(meId, conversationId, ciphertext),
+            ] as const,
+        ),
+      );
+      const results = new Map<string, { ok: boolean; text: string }>(settled);
       if (cancelled || !mountedRef.current) return;
       setMessages((prev) =>
         prev.map((row) => {
@@ -455,7 +808,7 @@ export function ChatThreadScreen({
     return () => {
       cancelled = true;
     };
-  }, [conversationId, e2ee.epoch, isGroup, meId]);
+  }, [conversationId, e2eeEpoch, isGroup, meId]);
 
   // Resolve encrypted reply quotes whose target is not in the loaded page (or
   // is still locked) by fetching that message and decrypting it locally.
@@ -469,31 +822,32 @@ export function ChatThreadScreen({
       if (row.reply_e2ee_version !== 1) continue;
       if (messages.some((item) => item.id === id)) continue;
       if (quotedCache[id] && !quotedCache[id].e2ee_locked) continue;
-      if (quoteAttemptsRef.current.get(id) === e2ee.epoch) continue;
+      if (quoteAttemptsRef.current.get(id) === e2eeEpoch) continue;
       needed.push(id);
     }
     if (needed.length === 0) return;
     let cancelled = false;
-    for (const id of needed) quoteAttemptsRef.current.set(id, e2ee.epoch);
+    for (const id of needed) quoteAttemptsRef.current.set(id, e2eeEpoch);
     void (async () => {
       const fetched: Record<string, LocalMessage> = {};
-      for (const id of needed) {
-        try {
-          const raw = await fetchChatMessage(createClient(), id);
-          const decoded = await decryptChatMessage(meId, raw);
-          fetched[id] = toLocalMessage(decoded, meId);
-        } catch {
-          // Leave the placeholder; next epoch or reload retries.
-        }
-        if (cancelled) return;
-      }
+      await Promise.all(
+        needed.map(async (id) => {
+          try {
+            const raw = await fetchChatMessage(createClient(), id);
+            const decoded = await decryptChatMessage(meId, raw);
+            fetched[id] = toLocalMessage(decoded, meId);
+          } catch {
+            // Leave the placeholder; next epoch or reload retries.
+          }
+        }),
+      );
       if (cancelled || !mountedRef.current || Object.keys(fetched).length === 0) return;
       setQuotedCache((prev) => ({ ...prev, ...fetched }));
     })();
     return () => {
       cancelled = true;
     };
-  }, [conversationId, e2ee.epoch, isGroup, meId, messages, quotedCache]);
+  }, [conversationId, e2eeEpoch, isGroup, meId, messages, quotedCache]);
 
   const typingChannelRef = useRef<RealtimeChannel | null>(null);
   const typingTimeoutsRef = useRef<Map<string, number>>(new Map());
@@ -501,16 +855,6 @@ export function ChatThreadScreen({
   const typingActiveRef = useRef(false);
 
   const groupName = groupTitle || t("chat.groupFallbackName");
-  const e2eeBannerText =
-    isGroup || e2ee.status === "ready" || e2ee.status === "loading"
-      ? null
-      : e2ee.status === "needs_recovery"
-        ? t("chat.e2eeBannerNeedsRecovery")
-        : e2ee.status === "revoked"
-          ? t("chat.e2eeBannerRevoked")
-          : e2ee.status === "unavailable"
-            ? t("chat.e2eeBannerUnavailable")
-            : t("chat.e2eeBannerError");
   const name = isGroup
     ? groupName
     : otherUser.display_name || otherUser.username || t("app.name");
@@ -737,10 +1081,10 @@ export function ChatThreadScreen({
 
         if (row.kind === "text") {
           let outgoingBody = row.body;
-          if (!isGroup) {
+          if (!isGroup && encryptionEnabled) {
             // Direct-chat text (including shared location links) is encrypted
             // per active device of both members before it ever reaches the DB.
-            outgoingBody = await e2ee.encryptText({
+            outgoingBody = await encryptText({
               conversationId,
               otherUserId: otherUser.id,
               plaintext: row.body,
@@ -793,15 +1137,19 @@ export function ChatThreadScreen({
           }
         }
 
-        let display = await decryptChatMessage(meId, saved);
-        if (encryptedText && display.e2ee_locked) {
-          // Keep my own optimistic plaintext if the local decrypt misses.
+        let display: ChatMessage;
+        if (encryptedText) {
+          // We produced this plaintext and just stored its envelope; skip a
+          // local ECDH decrypt round trip and prime the cache for the echo.
+          primeDecryptCache(meId, conversationId, saved.body, row.body);
           display = {
-            ...display,
+            ...saved,
             body: row.body,
             e2ee_ciphertext: saved.body,
             e2ee_locked: false,
           };
+        } else {
+          display = await decryptChatMessage(meId, saved);
         }
         if (!mountedRef.current) return;
         setComposerError(null);
@@ -818,7 +1166,7 @@ export function ChatThreadScreen({
         );
       }
     },
-    [conversationId, e2ee, isGroup, meId, otherUser.id],
+    [conversationId, encryptText, encryptionEnabled, isGroup, meId, otherUser.id],
   );
 
   function clearPendingMedia() {
@@ -930,6 +1278,7 @@ export function ChatThreadScreen({
   const syncNewest = useCallback(async () => {
     if (resyncingRef.current) return;
     resyncingRef.current = true;
+    lastSyncAtRef.current = Date.now();
     try {
       const supabase = createClient();
       const [page, header, memberList] = await Promise.all([
@@ -1037,7 +1386,9 @@ export function ChatThreadScreen({
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") void syncNewest();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastSyncAtRef.current < 2500) return;
+      void syncNewest();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) void syncNewest();
@@ -1236,9 +1587,14 @@ export function ChatThreadScreen({
         .subscribe((status) => {
           if (cancelled) return;
           if (status === "SUBSCRIBED") {
-            // Catch up on anything sent between the server render / a previous
-            // socket and this subscription, and after any reconnect or drop.
-            void syncNewest();
+            // The first subscription follows a freshly server-rendered page, so
+            // skip the redundant refetch/decrypt unless the snapshot is stale.
+            // Re-subscribes after a drop always catch up.
+            const first = !subscribedOnceRef.current;
+            subscribedOnceRef.current = true;
+            if (!first || Date.now() - lastSyncAtRef.current >= 2500) {
+              void syncNewest();
+            }
           }
         });
 
@@ -1354,12 +1710,12 @@ export function ChatThreadScreen({
 
   async function saveEdit() {
     if (!editTarget || savingEdit) return;
-    if (editTarget.e2ee_version === 1 && e2ee.status !== "ready") {
+    if (editTarget.e2ee_version === 1 && e2eeStatus !== "ready") {
       setComposerError(
         t(
-          e2ee.status === "needs_recovery"
+          e2eeStatus === "needs_recovery"
             ? "e2ee.errorNeedsRecovery"
-            : e2ee.status === "revoked"
+            : e2eeStatus === "revoked"
               ? "e2ee.errorDeviceRevoked"
               : "e2ee.errorNotReady",
         ),
@@ -1383,21 +1739,24 @@ export function ChatThreadScreen({
       if (editTarget.e2ee_version === 1) {
         // Encrypted rows stay encrypted: every edit re-encrypts with a fresh
         // content key for all current active devices.
-        outgoingBody = await e2ee.encryptText({
+        outgoingBody = await encryptText({
           conversationId,
           otherUserId: otherUser.id,
           plaintext: trimmed,
         });
       }
       const savedRaw = await editMessage(createClient(), editTarget.id, outgoingBody);
-      let saved = await decryptChatMessage(meId, savedRaw);
-      if (editTarget.e2ee_version === 1 && saved.e2ee_locked) {
+      let saved: ChatMessage;
+      if (editTarget.e2ee_version === 1) {
+        primeDecryptCache(meId, conversationId, savedRaw.body, trimmed);
         saved = {
-          ...saved,
+          ...savedRaw,
           body: trimmed,
           e2ee_ciphertext: savedRaw.body,
           e2ee_locked: false,
         };
+      } else {
+        saved = await decryptChatMessage(meId, savedRaw);
       }
       if (!mountedRef.current) return;
       setMessages((prev) => {
@@ -1497,12 +1856,12 @@ export function ChatThreadScreen({
     // Plain text message.
     if (!trimmed) return;
 
-    if (!isGroup && e2ee.status !== "ready") {
+    if (!isGroup && encryptionEnabled && e2eeStatus !== "ready") {
       setComposerError(
         t(
-          e2ee.status === "needs_recovery"
+          e2eeStatus === "needs_recovery"
             ? "e2ee.errorNeedsRecovery"
-            : e2ee.status === "revoked"
+            : e2eeStatus === "revoked"
               ? "e2ee.errorDeviceRevoked"
               : "e2ee.errorNotReady",
         ),
@@ -1521,7 +1880,7 @@ export function ChatThreadScreen({
       seq: null,
       kind: "text",
       body: trimmed,
-      e2ee_version: isGroup ? 0 : 1,
+      e2ee_version: !isGroup && encryptionEnabled ? 1 : 0,
       e2ee_ciphertext: null,
       e2ee_locked: false,
       client_id: clientId,
@@ -1550,15 +1909,18 @@ export function ChatThreadScreen({
     focusComposer();
   }
 
-  function retryMessage(key: string) {
-    const target = messagesRef.current.find((row) => row.key === key);
-    if (!target || target.status !== "failed") return;
-    const pending: LocalMessage = { ...target, status: "pending" };
-    setMessages((prev) =>
-      prev.map((row) => (row.key === key ? { ...row, status: "pending" } : row)),
-    );
-    void deliverMessage(pending);
-  }
+  const retryMessage = useCallback(
+    (key: string) => {
+      const target = messagesRef.current.find((row) => row.key === key);
+      if (!target || target.status !== "failed") return;
+      const pending: LocalMessage = { ...target, status: "pending" };
+      setMessages((prev) =>
+        prev.map((row) => (row.key === key ? { ...row, status: "pending" } : row)),
+      );
+      void deliverMessage(pending);
+    },
+    [deliverMessage],
+  );
 
   function handleBodyChange(event: ChangeEvent<HTMLTextAreaElement>) {
     const value = event.target.value;
@@ -1691,39 +2053,45 @@ export function ChatThreadScreen({
     }
   }
 
-  async function toggleReactionForMessage(message: LocalMessage, emoji: string): Promise<boolean> {
-    if (!message.id) return false;
-    if (reactionBusyRef.current.has(message.id)) return true;
-    reactionBusyRef.current.add(message.id);
-    try {
-      const result = await toggleMessageReaction(createClient(), message.id, emoji);
-      if (!mountedRef.current) return true;
-      setMessages((prev) =>
-        prev.map((row) =>
-          row.id === message.id
-            ? {
-                ...row,
-                reactions: applyReactionDelta(row.reactions, {
-                  user_id: meId,
-                  emoji: result ?? emoji,
-                  removed: result === null,
-                }),
-              }
-            : row,
-        ),
-      );
-      return true;
-    } catch {
-      return false;
-    } finally {
-      reactionBusyRef.current.delete(message.id);
-    }
-  }
+  const toggleReactionForMessage = useCallback(
+    async (message: LocalMessage, emoji: string): Promise<boolean> => {
+      if (!message.id) return false;
+      if (reactionBusyRef.current.has(message.id)) return true;
+      reactionBusyRef.current.add(message.id);
+      try {
+        const result = await toggleMessageReaction(createClient(), message.id, emoji);
+        if (!mountedRef.current) return true;
+        setMessages((prev) =>
+          prev.map((row) =>
+            row.id === message.id
+              ? {
+                  ...row,
+                  reactions: applyReactionDelta(row.reactions, {
+                    user_id: meId,
+                    emoji: result ?? emoji,
+                    removed: result === null,
+                  }),
+                }
+              : row,
+          ),
+        );
+        return true;
+      } catch {
+        return false;
+      } finally {
+        reactionBusyRef.current.delete(message.id);
+      }
+    },
+    [meId],
+  );
 
-  async function handleChipReaction(message: LocalMessage, emoji: string) {
-    const saved = await toggleReactionForMessage(message, emoji);
-    if (!saved) setToast({ id: Date.now(), message: t("chat.reactionError") });
-  }
+  const handleChipReaction = useCallback(
+    async (message: LocalMessage, emoji: string) => {
+      const saved = await toggleReactionForMessage(message, emoji);
+      if (!saved) setToast({ id: Date.now(), message: t("chat.reactionError") });
+    },
+    [toggleReactionForMessage],
+  );
 
   function handlePickAttachment(kind: "image" | "video") {
     setAttachmentOpen(false);
@@ -1749,7 +2117,7 @@ export function ChatThreadScreen({
       seq: null,
       kind: "text",
       body: text,
-      e2ee_version: isGroup ? 0 : 1,
+      e2ee_version: !isGroup && encryptionEnabled ? 1 : 0,
       e2ee_ciphertext: null,
       e2ee_locked: false,
       client_id: clientId,
@@ -1782,12 +2150,12 @@ export function ChatThreadScreen({
     if (locationPending) return;
     setComposerError(null);
 
-    if (!isGroup && e2ee.status !== "ready") {
+    if (!isGroup && encryptionEnabled && e2eeStatus !== "ready") {
       setComposerError(
         t(
-          e2ee.status === "needs_recovery"
+          e2eeStatus === "needs_recovery"
             ? "e2ee.errorNeedsRecovery"
-            : e2ee.status === "revoked"
+            : e2eeStatus === "revoked"
               ? "e2ee.errorDeviceRevoked"
               : "e2ee.errorNotReady",
         ),
@@ -1943,336 +2311,24 @@ export function ChatThreadScreen({
     return items;
   }, [messages, now, displayTimeZone]);
 
-  function renderMessageStatus(message: LocalMessage) {
-    if (message.sender_id !== meId) return null;
-    if (message.status === "pending") {
-      return (
-        <>
-          <ClockIcon className="h-3.5 w-3.5" />
-          <span className="sr-only">{t("chat.statusPending")}</span>
-        </>
-      );
+  const quotesById = useMemo(() => {
+    const map = new Map<string, LocalMessage>();
+    for (const row of messages) {
+      if (row.id) map.set(row.id, row);
     }
-    if (message.status === "failed") {
-      return <span className="sr-only">{t("chat.statusFailed")}</span>;
+    for (const [id, row] of Object.entries(quotedCache)) {
+      if (!map.has(id)) map.set(id, row);
     }
-    const read = message.seq !== null && readThreshold >= message.seq;
-    return read ? (
-      <>
-        <CheckCheckIcon className="h-4 w-4" />
-        <span className="sr-only">{t("chat.statusRead")}</span>
-      </>
-    ) : (
-      <>
-        <CheckIcon className="h-3.5 w-3.5" />
-        <span className="sr-only">{t("chat.statusSent")}</span>
-      </>
-    );
-  }
+    return map;
+  }, [messages, quotedCache]);
 
-  function renderReplyQuote(message: LocalMessage, mine: boolean, failed: boolean, deleted: boolean) {
-    if (!message.reply_to_id) return null;
-    const bubbleTone =
-      mine && !failed && !deleted ? "text-primary-foreground" : "text-foreground";
-    const replyName = message.reply_sender_name
-      ? message.reply_sender_name
-      : message.reply_sender_id === meId
-        ? t("chat.youName")
-        : message.reply_sender_id
-          ? userNameFor(message.reply_sender_id)
-          : name;
-    const quotedMessage = message.reply_to_id
-      ? (messages.find((row) => row.id === message.reply_to_id) ??
-        quotedCache[message.reply_to_id] ??
-        null)
-      : null;
-    let replyPreview: string;
-    if (message.reply_deleted) {
-      replyPreview = t("chat.replyDeleted");
-    } else if (message.reply_body) {
-      replyPreview =
-        messagePreviewText(message.reply_kind ?? "text", message.reply_body) ||
-        t("chat.replyUnavailable");
-    } else if (quotedMessage) {
-      // Encrypted replies carry no server-side quote preview; resolve it from
-      // the decrypted message already loaded in this thread.
-      replyPreview = quotedMessage.deleted_at
-        ? t("chat.replyDeleted")
-        : quotedMessage.e2ee_locked
-          ? t("chat.replyEncryptedLocked")
-          : messagePreviewText(quotedMessage.kind, quotedMessage.body) ||
-            (quotedMessage.e2ee_version === 1
-              ? t("chat.replyEncryptedUnavailable")
-              : t("chat.replyUnavailable"));
-    } else if (message.reply_e2ee_version === 1) {
-      replyPreview = t("chat.replyEncryptedUnavailable");
-    } else {
-      replyPreview = t("chat.replyUnavailable");
-    }
+  const openMessageOptions = useCallback((key: string) => {
+    setActionTargetKey(key);
+  }, []);
 
-    return (
-      <div
-        data-reply-quote="true"
-        className={cn(
-          "rounded-lg border-l-2 px-2 py-1",
-          mine && !failed && !deleted
-            ? "border-primary-foreground/70 bg-primary-foreground/15"
-            : "border-primary bg-background/60",
-        )}
-      >
-        <span
-          className={cn(
-            "block truncate text-[11px] leading-tight font-semibold",
-            bubbleTone,
-          )}
-        >
-          {replyName}
-        </span>
-        <span
-          className={cn(
-            "mt-0.5 line-clamp-2 block text-xs leading-snug break-words",
-            mine && !failed && !deleted ? "text-primary-foreground/85" : "text-muted",
-          )}
-        >
-          {replyPreview}
-        </span>
-      </div>
-    );
-  }
-
-  function renderReactions(message: LocalMessage) {
-    if (message.deleted_at || message.reactions.length === 0) return null;
-    const groups = groupReactions(message.reactions, meId);
-    return (
-      <div
-        role="group"
-        aria-label={t("chat.reactionsAria")}
-        className="mt-0.5 flex flex-wrap items-center gap-0.5"
-      >
-        {groups.map((group) => (
-          <button
-            key={group.emoji}
-            type="button"
-            onClick={() => void handleChipReaction(message, group.emoji)}
-            disabled={!message.id}
-            aria-pressed={group.mine}
-            aria-label={
-              group.mine
-                ? t("chat.reactionRemoveAria", { emoji: group.emoji })
-                : t("chat.reactionAriaCount", { emoji: group.emoji, count: group.count })
-            }
-            data-reaction-chip={group.emoji}
-            className="press flex h-11 min-w-11 items-center justify-center rounded-full disabled:cursor-default"
-          >
-            <span
-              className={cn(
-                "flex h-7 items-center gap-1 rounded-full px-2 text-xs leading-none font-semibold",
-                group.mine
-                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                  : "bg-surface text-foreground ring-1 ring-border/60",
-              )}
-            >
-              <span aria-hidden="true" className="text-sm leading-none">
-                {group.emoji}
-              </span>
-              <span className="tabular-nums">{group.count}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    );
-  }
-
-  function renderMessage(message: LocalMessage) {
-    const mine = message.sender_id === meId;
-    const failed = message.status === "failed";
-    const deleted = Boolean(message.deleted_at);
-    const senderName = senderNameForMessage(message);
-    const time = formatMessageTime(message.created_at, displayTimeZone);
-    const hasVisualMedia = message.kind !== "text" && !deleted;
-    const isMediaBubble = hasVisualMedia;
-
-    const bubbleClass = cn(
-      "flex max-w-full min-w-0 flex-col text-left",
-      deleted
-        ? "rounded-2xl border border-border bg-surface/70 px-3.5 py-2 text-muted"
-        : cn(
-            "rounded-2xl",
-            mine ? "rounded-br-md" : "rounded-bl-md",
-            failed
-              ? "border border-danger/40 bg-danger/10 text-foreground"
-              : mine
-                ? "bubble-mine text-primary-foreground"
-                : "glass-bubble text-foreground",
-            isMediaBubble ? "p-1.5" : "px-3.5 py-2",
-          ),
-    );
-
-    const metaTone =
-      mine && !failed && !deleted ? "text-primary-foreground/80" : "text-muted";
-
-    const retryType =
-      message.kind === "text"
-        ? message.body || t("chat.previewImage")
-        : kindLabel(message.kind) || t("chat.previewImage");
-
-    const showOptions = !deleted && message.id !== null;
-    const optionsButton = showOptions ? (
-      <button
-        type="button"
-        onClick={() => setActionTargetKey(message.key)}
-        aria-label={t("chat.messageOptions")}
-        data-message-options={message.key}
-        className="press flex h-11 w-11 shrink-0 items-center justify-center self-end rounded-full text-muted hover:text-foreground"
-      >
-        <MoreIcon className="h-4 w-4" />
-      </button>
-    ) : null;
-
-    let content: React.ReactNode;
-    if (deleted) {
-      content = (
-        <span className="flex items-center gap-1.5 text-sm leading-snug text-muted italic">
-          <TrashIcon className="h-4 w-4 shrink-0" />
-          {t("chat.deletedMessage")}
-        </span>
-      );
-    } else {
-      const textBlock =
-        message.kind === "text" ? (
-          message.e2ee_locked ? (
-            <span
-              data-e2ee-locked="true"
-              data-e2ee-pending={!decryptSettled ? "true" : "false"}
-              className={cn(
-                "flex items-start gap-1.5 text-[13px] leading-snug italic",
-                mine && !failed ? "text-primary-foreground/85" : "text-muted",
-              )}
-            >
-              <LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {decryptSettled ? t("chat.encryptedLocked") : t("chat.decrypting")}
-            </span>
-          ) : failed ? (
-            <span className="block text-[15px] leading-snug break-words whitespace-pre-wrap">
-              {message.body}
-            </span>
-          ) : (
-            <ChatRichText text={message.body} className="block text-[15px] leading-snug" />
-          )
-        ) : (
-          <>
-            <ChatMediaContent
-              message={message}
-              otherName={isGroup ? senderName : name}
-              mine={mine && !failed}
-              onOpenImage={setViewerUrl}
-            />
-            {message.body.trim() ? (
-              <div className="mt-1.5 px-1.5">
-                {failed ? (
-                  <span className="block text-[15px] leading-snug break-words whitespace-pre-wrap">
-                    {message.body}
-                  </span>
-                ) : (
-                  <ChatRichText text={message.body} className="block text-[15px] leading-snug" />
-                )}
-              </div>
-            ) : null}
-          </>
-        );
-
-      content = (
-        <>
-          {message.reply_to_id ? (
-            <div className={cn("mb-1.5", isMediaBubble && "mx-1 mt-1")}>
-              {renderReplyQuote(message, mine, failed, deleted)}
-            </div>
-          ) : null}
-          {textBlock}
-        </>
-      );
-    }
-
-    return (
-      <div
-        key={message.key}
-        data-message-key={message.key}
-        data-message-id={message.id ?? undefined}
-        data-message-client-id={message.client_id}
-        data-message-seq={message.seq ?? undefined}
-        data-message-kind={message.kind}
-        data-message-status={message.status}
-        data-message-deleted={deleted ? "true" : "false"}
-        data-message-e2ee={
-          message.e2ee_version === 1 ? (message.e2ee_locked ? "locked" : "decrypted") : "plain"
-        }
-        data-mine={mine ? "true" : "false"}
-        className={cn("flex items-end gap-0.5", mine ? "justify-end" : "justify-start")}
-      >
-        {mine && optionsButton}
-        <div
-          className={cn(
-            "flex min-w-0 max-w-[78%] flex-col",
-            mine ? "items-end" : "items-start",
-          )}
-        >
-          <div className={bubbleClass}>
-            {isGroup && !mine ? (
-              <span
-                data-sender-name="true"
-                className={cn(
-                  "block max-w-full truncate text-xs leading-tight font-semibold",
-                  deleted ? "mb-1 text-muted" : "text-primary",
-                  isMediaBubble && "px-1.5 pt-0.5",
-                  !deleted && !isMediaBubble && "mb-0.5",
-                )}
-              >
-                {senderName}
-              </span>
-            ) : null}
-            {content}
-            <span
-              className={cn(
-                "mt-1 flex items-center justify-end gap-1 text-[10px] leading-none",
-                isMediaBubble && "px-1.5 pb-0.5",
-                metaTone,
-              )}
-            >
-              {message.edited_at && !deleted ? <span>{t("chat.edited")}</span> : null}
-              {message.e2ee_version === 1 && !deleted ? (
-                <>
-                  <LockIcon className="h-3 w-3" />
-                  <span className="sr-only">{t("chat.encrypted")}</span>
-                </>
-              ) : null}
-              <span>{time}</span>
-              {renderMessageStatus(message)}
-            </span>
-
-            {failed ? (
-              <button
-                type="button"
-                onClick={() => retryMessage(message.key)}
-                aria-label={
-                  message.kind === "text"
-                    ? t("chat.retryFailedAria", { body: message.body })
-                    : t("chat.retryMediaAria", { type: retryType })
-                }
-                data-retry-message={message.key}
-                className="press mt-1.5 flex min-h-11 w-full items-center gap-1.5 rounded-xl bg-danger/10 px-2.5 py-2 text-left text-xs leading-snug font-semibold text-danger hover:bg-danger/15"
-              >
-                <ClockIcon className="h-4 w-4 shrink-0" />
-                {t("chat.failedTapRetry")}
-              </button>
-            ) : null}
-          </div>
-          {renderReactions(message)}
-        </div>
-        {!mine && optionsButton}
-      </div>
-    );
-  }
-
+  const openImage = useCallback((url: string) => {
+    setViewerUrl(url);
+  }, []);
   const nearLimit = body.length >= CHAT_BODY_MAX - CHAT_COUNTER_THRESHOLD;
   const hasDraftContent = body.trim().length > 0 || pendingMedia !== null;
   const showSendControls = editTarget !== null || hasDraftContent;
@@ -2343,21 +2399,8 @@ export function ChatThreadScreen({
                       },
                     )
                   ) : (
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span className="truncate">
-                        {t("post.handle", { username: otherUser.username })}
-                      </span>
-                      <span aria-hidden="true" className="shrink-0">
-                        ·
-                      </span>
-                      <span
-                        data-e2ee-indicator="direct"
-                        data-e2ee-status={e2ee.status}
-                        className="inline-flex shrink-0 items-center gap-0.5 font-medium text-primary"
-                      >
-                        <LockIcon className="h-3 w-3" />
-                        {t("chat.encrypted")}
-                      </span>
+                    <span className="block truncate">
+                      {t("post.handle", { username: otherUser.username })}
                     </span>
                   )}
                 </p>
@@ -2378,31 +2421,6 @@ export function ChatThreadScreen({
         )}
       >
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {isGroup ? (
-            <div
-              data-e2ee-indicator="group-plain"
-              role="note"
-              className="flex shrink-0 items-center justify-center gap-1.5 border-b border-border/60 bg-surface/50 px-3 py-1.5 text-center text-[11px] leading-snug text-muted"
-            >
-              <UnlockIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>{t("chat.groupNotEncrypted")}</span>
-            </div>
-          ) : e2eeBannerText ? (
-            <div
-              data-e2ee-banner={e2ee.status}
-              role="note"
-              className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-warning/10 px-3 py-2 text-xs leading-snug text-foreground"
-            >
-              <LockIcon className="h-3.5 w-3.5 shrink-0 text-warning" />
-              <span className="min-w-0 flex-1">{e2eeBannerText}</span>
-              <Link
-                href="/settings/encryption"
-                className="press inline-flex h-11 shrink-0 items-center rounded-full px-3 text-xs font-semibold text-primary hover:bg-surface"
-              >
-                {t("chat.e2eeBannerAction")}
-              </Link>
-            </div>
-          ) : null}
           <div
             ref={scrollRef}
             onScroll={handleScroll}
@@ -2499,7 +2517,35 @@ export function ChatThreadScreen({
                         </span>
                       </div>
                     ) : (
-                      renderMessage(item.message)
+                      <MessageRow
+                        key={item.message.key}
+                        message={item.message}
+                        meId={meId}
+                        isGroup={isGroup}
+                        senderName={senderNameForMessage(item.message)}
+                        otherName={isGroup ? senderNameForMessage(item.message) : name}
+                        replyName={
+                          item.message.reply_sender_name
+                            ? item.message.reply_sender_name
+                            : item.message.reply_sender_id === meId
+                              ? t("chat.youName")
+                              : item.message.reply_sender_id
+                                ? userNameFor(item.message.reply_sender_id)
+                                : name
+                        }
+                        quotedMessage={
+                          item.message.reply_to_id
+                            ? (quotesById.get(item.message.reply_to_id) ?? null)
+                            : null
+                        }
+                        readThreshold={readThreshold}
+                        displayTimeZone={displayTimeZone}
+                        decryptSettled={decryptSettled}
+                        onOpenOptions={openMessageOptions}
+                        onRetry={retryMessage}
+                        onReaction={handleChipReaction}
+                        onOpenImage={openImage}
+                      />
                     ),
                   )}
                 </div>
@@ -2783,7 +2829,6 @@ export function ChatThreadScreen({
         onClose={() => setAttachmentOpen(false)}
         onPick={handlePickAttachment}
         onPickLocation={handlePickLocation}
-        notice={!isGroup ? t("chat.mediaNotEncrypted") : null}
       />
 
       <MessageActionSheet

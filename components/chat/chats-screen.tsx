@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
@@ -11,7 +11,7 @@ import { NewChatSheet } from "@/components/chat/new-chat-sheet";
 import { useE2ee } from "@/components/e2ee/e2ee-provider";
 import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
-import { ChatIcon, LockIcon, PencilIcon } from "@/components/ui/icons";
+import { ChatIcon, PencilIcon } from "@/components/ui/icons";
 import { decryptChatPreview } from "@/lib/chat/e2ee";
 import { messagePreviewText } from "@/lib/chat/messages";
 import { fetchConversationsPage } from "@/lib/chat/query";
@@ -80,7 +80,7 @@ interface DecryptedPreviewState {
   text: string;
 }
 
-function ConversationRow({
+const ConversationRow = memo(function ConversationRow({
   item,
   meId,
   now,
@@ -166,9 +166,6 @@ function ConversationRow({
             unread ? "font-medium text-foreground" : "text-muted",
           )}
         >
-          {item.last_message_encrypted ? (
-            <LockIcon className="mr-1 inline h-3 w-3 shrink-0 align-[-1px]" />
-          ) : null}
           {preview}
         </span>
       </span>
@@ -188,7 +185,7 @@ function ConversationRow({
       </span>
     </Link>
   );
-}
+});
 
 /**
  * Chats tab: newest-activity-first conversations with avatar, last-message
@@ -244,21 +241,27 @@ export function ChatsScreen({
     });
     if (pending.length === 0) return;
     void (async () => {
-      const results = new Map<string, DecryptedPreviewState>();
-      for (const item of pending) {
-        if (cancelled) return;
-        const body = item.last_message_e2ee_body;
-        if (!body) continue;
-        const result = await decryptChatPreview(meId, item.conversation_id, body);
-        if (cancelled) return;
-        results.set(item.conversation_id, {
-          body,
-          epoch: e2eeEpoch,
-          ok: result.ok,
-          text: result.text,
-        });
-      }
-      if (cancelled || !mountedRef.current || results.size === 0) return;
+      const entries = await Promise.all(
+        pending.map(async (item) => {
+          const body = item.last_message_e2ee_body;
+          if (!body) return null;
+          const result = await decryptChatPreview(meId, item.conversation_id, body);
+          return [
+            item.conversation_id,
+            {
+              body,
+              epoch: e2eeEpoch,
+              ok: result.ok,
+              text: result.text,
+            },
+          ] as const;
+        }),
+      );
+      if (cancelled || !mountedRef.current) return;
+      const results = entries.filter(
+        (entry): entry is NonNullable<(typeof entries)[number]> => entry !== null,
+      );
+      if (results.length === 0) return;
       setDecryptedPreviews((prev) => ({ ...prev, ...Object.fromEntries(results) }));
     })();
     return () => {
@@ -311,7 +314,11 @@ export function ChatsScreen({
   useEffect(() => {
     void syncFirstPage();
     const unsubscribe = subscribe((event) => {
-      if (event.kind === "message" || event.kind === "read" || event.kind === "update") {
+      if (
+        event.kind === "message" ||
+        event.kind === "read" ||
+        (event.kind === "update" && Boolean(event.conversation_id))
+      ) {
         void syncFirstPage();
       }
     });

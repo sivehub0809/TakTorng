@@ -182,14 +182,31 @@ async function importEcdhPublicKey(jwk: PublicDeviceJwk): Promise<CryptoKey> {
   );
 }
 
+const privateKeyCache = new Map<string, Promise<CryptoKey>>();
+
 async function importEcdhPrivateKey(jwk: PrivateDeviceJwk): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "jwk",
-    { ...normalizePrivateJwk(jwk), ext: true },
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    ["deriveBits"],
-  );
+  const normalized = normalizePrivateJwk(jwk);
+  const cacheKey = `${normalized.x}.${normalized.y}.${normalized.d}`;
+  const cached = privateKeyCache.get(cacheKey);
+  if (cached) return cached;
+  if (privateKeyCache.size >= 8) {
+    const oldest = privateKeyCache.keys().next().value;
+    if (oldest !== undefined) privateKeyCache.delete(oldest);
+  }
+  const imported = crypto.subtle
+    .importKey(
+      "jwk",
+      { ...normalized, ext: true },
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      ["deriveBits"],
+    )
+    .catch((error) => {
+      privateKeyCache.delete(cacheKey);
+      throw error;
+    });
+  privateKeyCache.set(cacheKey, imported);
+  return imported;
 }
 
 async function deriveSharedSecret(
@@ -342,24 +359,25 @@ export async function encryptChatEnvelope(input: {
           ? a.deviceId.localeCompare(b.deviceId)
           : a.userId.localeCompare(b.userId),
       );
-    const keys: WrappedKeyEntry[] = [];
-    for (const target of sortedTargets) {
-      const ephemeral = await generateDeviceKeyPair();
-      const recipientPublic = await importEcdhPublicKey(target.publicKeyJwk);
-      const ephemeralPrivate = await importEcdhPrivateKey(ephemeral.privateKeyJwk);
-      const shared = await deriveSharedSecret(ephemeralPrivate, recipientPublic);
-      const info = wrapInfo(conversationId, target.userId, target.deviceId);
-      const wrapKey = await deriveAesKey(shared, WRAP_SALT, info);
-      const wrapIv = randomBytes(12);
-      const wrapped = await aesGcmEncrypt(wrapKey, wrapIv, contentKey, info);
-      keys.push({
-        uid: target.userId,
-        did: target.deviceId,
-        epk: ephemeral.publicKeyJwk,
-        iv: bytesToBase64Url(wrapIv),
-        ct: bytesToBase64Url(wrapped),
-      });
-    }
+    const keys: WrappedKeyEntry[] = await Promise.all(
+      sortedTargets.map(async (target) => {
+        const ephemeral = await generateDeviceKeyPair();
+        const recipientPublic = await importEcdhPublicKey(target.publicKeyJwk);
+        const ephemeralPrivate = await importEcdhPrivateKey(ephemeral.privateKeyJwk);
+        const shared = await deriveSharedSecret(ephemeralPrivate, recipientPublic);
+        const info = wrapInfo(conversationId, target.userId, target.deviceId);
+        const wrapKey = await deriveAesKey(shared, WRAP_SALT, info);
+        const wrapIv = randomBytes(12);
+        const wrapped = await aesGcmEncrypt(wrapKey, wrapIv, contentKey, info);
+        return {
+          uid: target.userId,
+          did: target.deviceId,
+          epk: ephemeral.publicKeyJwk,
+          iv: bytesToBase64Url(wrapIv),
+          ct: bytesToBase64Url(wrapped),
+        };
+      }),
+    );
 
     const envelope: MessageEnvelope = {
       v: E2EE_ENVELOPE_VERSION,

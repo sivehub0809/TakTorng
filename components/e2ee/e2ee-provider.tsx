@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { E2eeError, isE2eeError, type E2eeErrorCode } from "@/lib/e2ee/errors";
+import { loadEncryptionEnabled, saveEncryptionEnabled } from "@/lib/e2ee/identity";
 import {
   bootstrapE2ee,
   encryptTextForConversation,
@@ -38,6 +39,10 @@ interface E2eeContextValue {
   devices: ChatDevice[];
   backup: E2eeBackupMeta | null;
   error: E2eeErrorCode | null;
+  /** User preference: encrypt new direct text messages (default on). */
+  enabled: boolean;
+  /** Persist the local preference (on/off); keys are kept either way. */
+  setEnabled: (next: boolean) => Promise<void>;
   /** Increments whenever keys become available/changed; consumers retry decrypts. */
   epoch: number;
   refresh: () => Promise<void>;
@@ -91,9 +96,24 @@ export function E2eeProvider({ userId, children }: E2eeProviderProps) {
   const [devices, setDevices] = useState<ChatDevice[]>([]);
   const [backup, setBackup] = useState<E2eeBackupMeta | null>(null);
   const [error, setError] = useState<E2eeErrorCode | null>(null);
+  const [enabled, setEnabledState] = useState(true);
   const [epoch, setEpoch] = useState(0);
   const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const lastReadyKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setEnabledState(userId ? loadEncryptionEnabled(userId) : true);
+  }, [userId]);
+
+  const setEnabled = useCallback(
+    async (next: boolean) => {
+      if (!userId) return;
+      saveEncryptionEnabled(userId, next);
+      setEnabledState(next);
+    },
+    [userId],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -108,7 +128,14 @@ export function E2eeProvider({ userId, children }: E2eeProviderProps) {
     setBackup(result.backup);
     setStatus(result.status);
     setError(null);
-    if (result.status === "ready") setEpoch((value) => value + 1);
+    const readyKey =
+      result.status === "ready" && result.identity
+        ? `${result.identity.deviceId}:${result.identity.recoveryCode}`
+        : null;
+    if (readyKey !== lastReadyKeyRef.current) {
+      lastReadyKeyRef.current = readyKey;
+      if (readyKey) setEpoch((value) => value + 1);
+    }
   }, []);
 
   const load = useCallback(
@@ -195,13 +222,28 @@ export function E2eeProvider({ userId, children }: E2eeProviderProps) {
       devices,
       backup,
       error,
+      enabled,
+      setEnabled,
       epoch,
       refresh,
       recover,
       reset,
       encryptText,
     }),
-    [backup, devices, encryptText, epoch, error, identity, recover, refresh, reset, status],
+    [
+      backup,
+      devices,
+      enabled,
+      encryptText,
+      epoch,
+      error,
+      identity,
+      recover,
+      refresh,
+      reset,
+      setEnabled,
+      status,
+    ],
   );
 
   return <E2eeContext.Provider value={value}>{children}</E2eeContext.Provider>;

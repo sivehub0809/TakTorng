@@ -23,6 +23,7 @@ const DB_NAME = "taktorng-e2ee";
 const DB_VERSION = 1;
 const STORE_NAME = "identities";
 const LOCAL_STORAGE_PREFIX = "taktorng.e2ee.v1.";
+const ENABLED_PREFERENCE_PREFIX = "taktorng.e2ee.enabled.v1.";
 
 export interface StoredIdentity {
   version: 1;
@@ -240,6 +241,31 @@ export async function deleteLocalIdentity(userId: string): Promise<void> {
 /** Test helper: drop the in-memory identity cache. */
 export function clearIdentityMemoryCache(): void {
   memoryCache.clear();
+}
+
+/**
+ * Local per-user preference: when false, new direct text messages are sent as
+ * plaintext. Keys and backups are kept so existing encrypted messages still
+ * decrypt and enabling again is instant. Defaults to on.
+ */
+export function loadEncryptionEnabled(userId: string): boolean {
+  if (!isUuid(userId)) return true;
+  try {
+    if (typeof localStorage === "undefined") return true;
+    return localStorage.getItem(`${ENABLED_PREFERENCE_PREFIX}${userId}`) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function saveEncryptionEnabled(userId: string, enabled: boolean): void {
+  if (!isUuid(userId)) return;
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(`${ENABLED_PREFERENCE_PREFIX}${userId}`, enabled ? "1" : "0");
+  } catch {
+    // Best effort; the preference falls back to the default (on) next load.
+  }
 }
 
 /** Human-friendly device label (browser + platform), within the DB's 1..80 limit. */

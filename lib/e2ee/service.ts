@@ -86,10 +86,14 @@ interface BackupRow {
 
 const DECRYPT_CACHE_MAX = 600;
 const decryptCache = new Map<string, DecryptResult>();
+const decryptInflight = new Map<string, Promise<DecryptResult>>();
 const bootstrapInflight = new Map<string, Promise<E2eeBootstrap>>();
+let decryptGeneration = 0;
 
 export function clearDecryptCache(): void {
+  decryptGeneration += 1;
   decryptCache.clear();
+  decryptInflight.clear();
 }
 
 function cacheDecrypt(key: string, value: DecryptResult): void {
@@ -586,6 +590,17 @@ export async function encryptTextForConversation(
   });
 }
 
+/** Record plaintext we just produced ourselves so echo/refresh decrypts are free. */
+export function primeDecryptCache(
+  userId: string,
+  conversationId: string,
+  body: string,
+  plaintext: string,
+): void {
+  if (!isEncryptedBody(body)) return;
+  cacheDecrypt(`${userId}:${conversationId}:${body}`, { ok: true, text: plaintext });
+}
+
 /**
  * Decrypt a stored `te2ee1.` body with the local user's key. Results (including
  * failures) are cached per user/conversation/body until the key changes.
@@ -599,25 +614,34 @@ export async function decryptEnvelopeForUser(
   const cacheKey = `${userId}:${conversationId}:${body}`;
   const cached = decryptCache.get(cacheKey);
   if (cached) return cached;
+  const inflight = decryptInflight.get(cacheKey);
+  if (inflight) return inflight;
 
-  let identity: StoredIdentity | null = null;
-  try {
-    identity = await loadLocalIdentity(userId);
-  } catch {
-    identity = null;
-  }
-  if (!identity) {
-    // No key on this browser yet; do not cache, so recovery/bootstrap can retry.
-    return { ok: false, text: "" };
-  }
-  const plaintext = await decryptChatEnvelope({
-    body,
-    conversationId,
-    userId,
-    privateKeyJwk: identity.privateKeyJwk,
+  const generation = decryptGeneration;
+  const task = (async (): Promise<DecryptResult> => {
+    let identity: StoredIdentity | null = null;
+    try {
+      identity = await loadLocalIdentity(userId);
+    } catch {
+      identity = null;
+    }
+    if (!identity) {
+      // No key on this browser yet; do not cache, so recovery/bootstrap can retry.
+      return { ok: false, text: "" };
+    }
+    const plaintext = await decryptChatEnvelope({
+      body,
+      conversationId,
+      userId,
+      privateKeyJwk: identity.privateKeyJwk,
+    });
+    const result: DecryptResult =
+      plaintext !== null ? { ok: true, text: plaintext } : { ok: false, text: "" };
+    if (generation === decryptGeneration) cacheDecrypt(cacheKey, result);
+    return result;
+  })().finally(() => {
+    if (decryptInflight.get(cacheKey) === task) decryptInflight.delete(cacheKey);
   });
-  const result: DecryptResult =
-    plaintext !== null ? { ok: true, text: plaintext } : { ok: false, text: "" };
-  cacheDecrypt(cacheKey, result);
-  return result;
+  decryptInflight.set(cacheKey, task);
+  return task;
 }
