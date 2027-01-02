@@ -223,6 +223,24 @@ export function EncryptionSettingsScreen() {
         ) : null}
       </section>
 
+      <section
+        data-encryption-trust="true"
+        aria-labelledby="encryption-trust-title"
+        className="glass-panel rounded-2xl border border-glass-border p-5"
+      >
+        <h2
+          id="encryption-trust-title"
+          className="text-[15px] font-semibold tracking-tight text-foreground"
+        >
+          {t("encryption.trustTitle")}
+        </h2>
+        <ul className="mt-3 flex flex-col gap-3 text-sm leading-relaxed text-muted">
+          <li>{t("encryption.trustDevice")}</li>
+          <li>{t("encryption.trustServer")}</li>
+          <li>{t("encryption.trustScope")}</li>
+        </ul>
+      </section>
+
       {status === "ready" || needsRestore ? (
         <button
           type="button"

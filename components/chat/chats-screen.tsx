@@ -9,9 +9,12 @@ import { ScreenHeader } from "@/components/app/screen-header";
 import { useChats } from "@/components/chat/chats-provider";
 import { NewChatSheet } from "@/components/chat/new-chat-sheet";
 import { useE2ee } from "@/components/e2ee/e2ee-provider";
+import { PresenceLabel } from "@/components/presence/presence-label";
 import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { ChatIcon, PencilIcon } from "@/components/ui/icons";
+import { PullToRefresh } from "@/components/ui/pull-to-refresh";
+import { Toast } from "@/components/ui/toast";
 import { decryptChatPreview } from "@/lib/chat/e2ee";
 import { messagePreviewText } from "@/lib/chat/messages";
 import { fetchConversationsPage } from "@/lib/chat/query";
@@ -58,11 +61,12 @@ function ConversationRowSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="flex min-h-[72px] items-center gap-3 border-b border-border/60 px-4 py-3"
+      className="flex min-h-[84px] items-center gap-3 border-b border-border/60 px-4 py-3"
     >
       <div className="h-12 w-12 shrink-0 rounded-full bg-surface" />
       <div className="min-w-0 flex-1">
         <div className="h-3.5 w-32 max-w-full rounded-full bg-surface" />
+        <div className="mt-2 h-2.5 w-16 rounded-full bg-surface" />
         <div className="mt-2 h-3 w-48 max-w-full rounded-full bg-surface" />
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
@@ -139,7 +143,7 @@ const ConversationRow = memo(function ConversationRow({
             : t("chats.rowAria", { name })
       }
       className={cn(
-        "press flex min-h-[72px] w-full items-center gap-3 border-b border-border/60 px-4 py-3",
+        "press flex min-h-[84px] w-full items-center gap-3 border-b border-border/60 px-4 py-3",
         unread ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-surface/50",
       )}
     >
@@ -158,6 +162,11 @@ const ConversationRow = memo(function ConversationRow({
         >
           {name}
         </span>
+        {!isGroup ? (
+          <span className="mt-1 flex min-h-[13px] items-center">
+            <PresenceLabel userId={item.other_user_id} />
+          </span>
+        ) : null}
         <span
           data-preview="true"
           data-preview-encrypted={item.last_message_encrypted ? "true" : "false"}
@@ -217,6 +226,7 @@ export function ChatsScreen({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [now, setNow] = useState(() => initialNow);
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [decryptedPreviews, setDecryptedPreviews] = useState<
     Record<string, DecryptedPreviewState>
   >({});
@@ -337,6 +347,25 @@ export function ChatsScreen({
     };
   }, [subscribe, syncFirstPage]);
 
+  // Pull-to-refresh: reload the newest conversations page and merge it in.
+  async function refreshConversations() {
+    try {
+      const page = await fetchConversationsPage(createClient(), null);
+      if (!mountedRef.current) return;
+      setConversations((prev) => mergeFirstPage(prev, page.conversations));
+      setHasMore((prev) =>
+        loadedExtraRef.current > 0 ? (page.hasMore ? prev : false) : page.hasMore,
+      );
+      setFailed(false);
+      setLoadMoreFailed(false);
+      setNow(Date.now());
+    } catch {
+      if (mountedRef.current) {
+        setToast({ id: Date.now(), message: t("common.refreshError") });
+      }
+    }
+  }
+
   async function retry() {
     if (retrying) return;
     setRetrying(true);
@@ -392,6 +421,7 @@ export function ChatsScreen({
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
+      <PullToRefresh onRefresh={refreshConversations} />
       <ScreenHeader
         title={t("nav.chats")}
         right={
@@ -525,6 +555,9 @@ export function ChatsScreen({
         }}
       />
 
+      {toast ? (
+        <Toast key={toast.id} message={toast.message} onDismiss={() => setToast(null)} />
+      ) : null}
     </main>
   );
 }

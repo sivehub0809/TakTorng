@@ -23,6 +23,7 @@ import { ChatImageViewer, ChatMediaContent } from "@/components/chat/chat-media"
 import { ChatRichText } from "@/components/chat/chat-rich-text";
 import { GroupInfoSheet } from "@/components/chat/group-info-sheet";
 import { useE2ee } from "@/components/e2ee/e2ee-provider";
+import { usePresence } from "@/components/presence/presence-provider";
 import {
   DeleteMessageSheet,
   MessageActionSheet,
@@ -682,6 +683,7 @@ export function ChatThreadScreen({
   // the client does the same, then switches to the viewer's local timezone.
   const hydrated = useHydrated();
   const displayTimeZone = hydrated ? undefined : "UTC";
+  const otherPresence = usePresence(isGroup ? null : otherUser.id);
 
   const [messages, setMessages] = useState<LocalMessage[]>(() =>
     initialFailed ? [] : initialMessages.map((message) => toLocalMessage(message, meId)),
@@ -2360,7 +2362,10 @@ export function ChatThreadScreen({
         fallbackHref="/chats"
         fullHeight
         header={({ goBack }) => (
-          <header className="glass-bar z-20 shrink-0 border-b">
+          <header
+            data-e2ee-status={e2eeStatus}
+            className="glass-bar z-20 shrink-0 border-b"
+          >
             <div className={cn("relative flex h-14 items-center gap-2 pl-14", isGroup ? "pr-14" : "pr-3")}>
               <button
                 type="button"
@@ -2398,6 +2403,26 @@ export function ChatThreadScreen({
                         count: members.length > 0 ? members.length : memberCountState,
                       },
                     )
+                  ) : otherPresence.known && otherPresence.label ? (
+                    <span
+                      data-presence={otherPresence.online ? "online" : "offline"}
+                      data-presence-user={otherUser.id}
+                      className="flex min-w-0 items-center gap-1.5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-1.5 w-1.5 shrink-0 rounded-full",
+                          otherPresence.online ? "bg-success" : "bg-muted/60",
+                        )}
+                      />
+                      <span className="truncate">
+                        {t("presence.statusHandle", {
+                          status: otherPresence.label,
+                          handle: t("post.handle", { username: otherUser.username }),
+                        })}
+                      </span>
+                    </span>
                   ) : (
                     <span className="block truncate">
                       {t("post.handle", { username: otherUser.username })}

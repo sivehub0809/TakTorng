@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/app/avatar";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { ChatEntryButton } from "@/components/chat/chat-entry-button";
+import { PresenceLabel } from "@/components/presence/presence-label";
 import { EditProfileSheet } from "@/components/profile/edit-profile-sheet";
 import { ProfilePosts } from "@/components/profile/profile-posts";
 import { ProfileReposts } from "@/components/profile/profile-reposts";
@@ -94,6 +95,9 @@ export function ProfileScreen({
         <p className="mt-0.5 text-sm text-muted">
           {t("post.handle", { username: profile.username })}
         </p>
+        {!isSelf ? (
+          <PresenceLabel userId={profile.id} className="mt-1 text-xs" />
+        ) : null}
         {!isSelf && stats.followsMe ? (
           <p className="mt-1 text-xs font-medium text-primary">{t("social.followsYou")}</p>
         ) : null}

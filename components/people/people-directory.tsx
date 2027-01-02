@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { ChatEntryButton } from "@/components/chat/chat-entry-button";
+import { ChatHeaderButton } from "@/components/chat/chat-header-button";
 import { NotificationButton } from "@/components/push/notification-button";
 import { FollowButton } from "@/components/social/follow-button";
 import { ActionButton } from "@/components/ui/action-button";
@@ -97,7 +98,15 @@ export function PeopleDirectory({
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
-      <ScreenHeader title={t("nav.people")} right={<NotificationButton />} />
+      <ScreenHeader
+        title={t("nav.people")}
+        right={
+          <div className="flex items-center gap-0.5">
+            <NotificationButton />
+            <ChatHeaderButton />
+          </div>
+        }
+      />
 
       {failed && isEmpty ? (
         retrying ? (

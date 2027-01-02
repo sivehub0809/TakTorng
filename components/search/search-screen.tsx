@@ -13,6 +13,7 @@ import {
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
 import { ChatEntryButton } from "@/components/chat/chat-entry-button";
+import { ChatHeaderButton } from "@/components/chat/chat-header-button";
 import { DeletePostSheet } from "@/components/feed/delete-post-sheet";
 import { PostDetail } from "@/components/feed/post-detail";
 import { PostRow } from "@/components/feed/post-row";
@@ -415,7 +416,15 @@ export function SearchScreen({ me, initialSuggested, initialSuggestedFailed }: S
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
-      <ScreenHeader title={t("nav.search")} right={<NotificationButton />} />
+      <ScreenHeader
+        title={t("nav.search")}
+        right={
+          <div className="flex items-center gap-0.5">
+            <NotificationButton />
+            <ChatHeaderButton />
+          </div>
+        }
+      />
 
       <div className="glass-bar sticky top-14 z-10 border-b px-4 pt-3 pb-3">
         <div className="relative">

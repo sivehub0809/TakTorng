@@ -4,6 +4,7 @@ import { ChatAlertHost } from "@/components/chat/chat-alert-host";
 import { ChatsProvider } from "@/components/chat/chats-provider";
 import { E2eeProvider } from "@/components/e2ee/e2ee-provider";
 import { NotificationsProvider } from "@/components/notifications/notifications-provider";
+import { PresenceProvider } from "@/components/presence/presence-provider";
 import { PushProvider } from "@/components/push/push-provider";
 import { fetchUnreadMessageCount } from "@/lib/chat/query";
 import { fetchUnreadNotificationCount } from "@/lib/notifications/query";
@@ -51,12 +52,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <NotificationsProvider userId={userId} initialUnreadCount={initialUnreadCount}>
       <ChatsProvider userId={userId} initialUnreadCount={initialChatUnreadCount}>
-        <E2eeProvider userId={userId}>
-          <PushProvider userId={userId}>
-            {children}
-            <ChatAlertHost userId={userId} initialSinceIso={renderedAt} />
-          </PushProvider>
-        </E2eeProvider>
+        <PresenceProvider userId={userId}>
+          <E2eeProvider userId={userId}>
+            <PushProvider userId={userId}>
+              {children}
+              <ChatAlertHost userId={userId} initialSinceIso={renderedAt} />
+            </PushProvider>
+          </E2eeProvider>
+        </PresenceProvider>
       </ChatsProvider>
     </NotificationsProvider>
   );

@@ -4,6 +4,8 @@
   html {
     /* Remove the blue flash on touch taps; pressed states still give feedback. */
     -webkit-tap-highlight-color: transparent;
+    /* Custom pull-to-refresh owns the top overscroll gesture on mobile. */
+    overscroll-behavior-y: contain;
   }
 
   /* Avoid the double-tap-zoom delay on controls for a snappier mobile feel. */
@@ -733,6 +735,36 @@
     animation: pill-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
   }
 
+  /* Pull-to-refresh indicator: transform/opacity only; snap-back transition
+     is disabled while the finger is dragging. */
+  .ptr-indicator {
+    transition-property: transform, opacity;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    will-change: transform, opacity;
+  }
+
+  .ptr-indicator[data-dragging="true"] {
+    transition: none;
+  }
+
+  .ptr-arrow {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .ptr-arrow[data-flipped="true"] {
+    transform: rotate(180deg);
+  }
+
+  /* Feed For You / Following pane slide on tab tap, keyboard or swipe. */
+  .feed-pane[data-direction="right"] {
+    animation: profile-pane-from-right 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .feed-pane[data-direction="left"] {
+    animation: profile-pane-from-left 220ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
   /* Welcome overlay: logo spring + greeting fade-up, then fade into the feed. */
   .welcome-logo {
     animation: welcome-logo-in 400ms cubic-bezier(0.2, 0, 0, 1) both;
@@ -799,7 +831,9 @@
     .viewer-track,
     .nav-shell,
     .nav-bubble,
-    .profile-tab-bubble {
+    .profile-tab-bubble,
+    .ptr-indicator,
+    .ptr-arrow {
       transition: none;
     }
 
@@ -820,7 +854,8 @@
     .viewer-in,
     .nav-energy-core[data-active="true"],
     .nav-icon-energized,
-    .profile-pane[data-direction] {
+    .profile-pane[data-direction],
+    .feed-pane[data-direction] {
       animation: none;
     }
   }

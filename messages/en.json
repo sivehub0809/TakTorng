@@ -146,6 +146,18 @@
 
   "common.cancel": "Cancel",
   "common.close": "Close",
+  "common.refreshError": "We couldn’t refresh. Check your connection and try again.",
+
+  "presence.online": "Online",
+  "presence.lastSeenNow": "Active just now",
+  "presence.lastSeenMinutes": "Active {count}m ago",
+  "presence.lastSeenHours": "Active {count}h ago",
+  "presence.lastSeenDays": "Active {count}d ago",
+  "presence.statusHandle": "{status} · {handle}",
+
+  "pull.pull": "Pull down to refresh",
+  "pull.release": "Release to refresh",
+  "pull.refreshing": "Refreshing…",
 
   "feed.openProfile": "Open your profile",
   "feed.openUserProfile": "Open {name}'s profile",
@@ -185,6 +197,8 @@
   "feed.tabsLabel": "Feed views",
   "feed.tabForYou": "For you",
   "feed.tabFollowing": "Following",
+  "feed.showingTab": "Showing {tab}",
+  "feed.swipeHint": "Swipe left or right to change feed",
   "feed.followingEmptyTitle": "Your following feed is quiet",
   "feed.followingEmptyBody": "Follow people to see their posts here.",
   "feed.findPeople": "Find people",
@@ -688,5 +702,9 @@
   "encryption.resetConfirmAction": "Reset and create new key",
   "encryption.resetSubmitting": "Resetting…",
   "encryption.resetError": "We couldn’t reset encryption. Please try again.",
-  "encryption.resetSuccess": "Encryption was reset."
+  "encryption.resetSuccess": "Encryption was reset.",
+  "encryption.trustTitle": "How your chats stay private",
+  "encryption.trustDevice": "Messages are locked on your device before they are sent. Only you and the person you’re chatting with hold the keys.",
+  "encryption.trustServer": "The server stores only scrambled text. It never receives your private key or recovery code.",
+  "encryption.trustScope": "Direct text messages are end-to-end encrypted. Photos, videos, voice messages and group chats are not encrypted yet."
 }

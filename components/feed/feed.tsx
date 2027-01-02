@@ -13,6 +13,7 @@ import { PostSkeleton } from "@/components/feed/post-skeleton";
 import { RepostSheet } from "@/components/feed/repost-sheet";
 import { ShareSheet } from "@/components/feed/share-sheet";
 import { ActionButton } from "@/components/ui/action-button";
+import { PullToRefresh } from "@/components/ui/pull-to-refresh";
 import {
   ArrowUpIcon,
   CommentIcon,
@@ -54,8 +55,12 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
   const [now, setNow] = useState(() => Date.now());
   const [scope, setScope] = useState<FeedScope>("all");
   const [switching, setSwitching] = useState(false);
+  const [slideDirection, setSlideDirection] = useState<"left" | "right" | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const switchingRef = useRef(false);
+  switchingRef.current = switching;
   const loadingMoreRef = useRef(false);
   const refreshingNewRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set(initialPosts.map((post) => post.id)));
@@ -138,6 +143,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         setHasMore(page.hasMore);
         setFeedFailed(false);
         setLoadMoreFailed(false);
+        setSlideDirection(next === "following" ? "right" : "left");
         setSwitching(false);
         window.scrollTo({ top: 0 });
       } catch {
@@ -150,6 +156,175 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
     },
     [me.id],
   );
+
+  // Pull-to-refresh: reload the first page of the current scope and replace
+  // the visible list while keeping scope/tabs responsive.
+  const refreshFeed = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    const next = scopeRef.current;
+    const followingOnly = next === "following";
+    try {
+      const supabase = createClient();
+      if (followingOnly) {
+        let ids: Set<string>;
+        try {
+          ids = await fetchFollowingIds(supabase, me.id);
+        } catch {
+          ids = new Set();
+        }
+        if (requestId !== requestIdRef.current) return;
+        followedIdsRef.current = new Set([me.id, ...ids]);
+      }
+      const page = await fetchFeedPage(supabase, null, followingOnly);
+      if (requestId !== requestIdRef.current) return;
+      setPosts(page.posts);
+      setHasMore(page.hasMore);
+      setFeedFailed(false);
+      setLoadMoreFailed(false);
+      setNewPostCount(0);
+      setSwitching(false);
+      setNow(Date.now());
+    } catch {
+      if (requestId !== requestIdRef.current) return;
+      setSwitching(false);
+      showToast(t("common.refreshError"));
+    }
+  }, [me.id, showToast]);
+
+  // Swipe left/right across the feed pane to switch For you / Following.
+  // Horizontal movement is rendered directly on the pane node (no React
+  // re-render per touchmove) and only commits past a 64px threshold.
+  useEffect(() => {
+    const node = paneRef.current;
+    if (!node) return;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let horizontal = false;
+    let dx = 0;
+
+    const reducedMotion = () =>
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const clearInline = () => {
+      node.style.transition = "";
+      node.style.transform = "";
+      node.style.opacity = "";
+    };
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (switchingRef.current || event.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      const target = event.target;
+      if (target instanceof Element) {
+        if (
+          target.closest(
+            'input, textarea, select, [contenteditable="true"], [data-no-swipe="true"], video, audio',
+          )
+        ) {
+          tracking = false;
+          return;
+        }
+      }
+      const touch = event.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      tracking = true;
+      horizontal = false;
+      dx = 0;
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (!tracking) return;
+      if (event.touches.length !== 1) {
+        tracking = false;
+        clearInline();
+        return;
+      }
+      const touch = event.touches[0];
+      const deltaX = touch.clientX - startX;
+      const deltaY = touch.clientY - startY;
+
+      if (!horizontal) {
+        if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
+        if (Math.abs(deltaY) >= Math.abs(deltaX)) {
+          tracking = false;
+          return;
+        }
+        horizontal = true;
+        node.style.transition = "none";
+      }
+
+      if (event.cancelable) event.preventDefault();
+      dx = deltaX;
+      const current = scopeRef.current;
+      const allowed =
+        (deltaX < 0 && current === "all") || (deltaX > 0 && current === "following");
+      const resistance = allowed ? 0.32 : 0.08;
+      const shift = deltaX * resistance;
+      node.style.transform = `translate3d(${shift.toFixed(1)}px, 0, 0)`;
+      node.style.opacity = String(Math.max(0.86, 1 - Math.abs(shift) / 900));
+    };
+
+    const onTouchEnd = () => {
+      if (!tracking) return;
+      tracking = false;
+      if (!horizontal) return;
+      horizontal = false;
+
+      const deltaX = dx;
+      dx = 0;
+      node.style.transition = "none";
+      node.style.transform = "";
+      node.style.opacity = "";
+
+      const current = scopeRef.current;
+      if (deltaX <= -64 && current === "all") {
+        void switchScope("following");
+        return;
+      }
+      if (deltaX >= 64 && current === "following") {
+        void switchScope("all");
+        return;
+      }
+
+      if (!reducedMotion()) {
+        node.style.transition =
+          "transform 160ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms cubic-bezier(0.2, 0, 0, 1)";
+        window.setTimeout(() => {
+          if (node) {
+            node.style.transition = "";
+            node.style.transform = "";
+            node.style.opacity = "";
+          }
+        }, 180);
+      } else {
+        clearInline();
+      }
+    };
+
+    const onTouchCancel = () => {
+      tracking = false;
+      horizontal = false;
+      dx = 0;
+      clearInline();
+    };
+
+    node.addEventListener("touchstart", onTouchStart, { passive: true });
+    node.addEventListener("touchmove", onTouchMove, { passive: false });
+    node.addEventListener("touchend", onTouchEnd, { passive: true });
+    node.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      node.removeEventListener("touchstart", onTouchStart);
+      node.removeEventListener("touchmove", onTouchMove);
+      node.removeEventListener("touchend", onTouchEnd);
+      node.removeEventListener("touchcancel", onTouchCancel);
+      clearInline();
+    };
+  }, [switchScope]);
 
   /* ---------------------------------------------------------------------- */
   /* Realtime: show a "new posts" pill when someone else posts              */
@@ -354,6 +529,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(10.5rem_+_env(safe-area-inset-bottom))]">
+      <PullToRefresh onRefresh={refreshFeed} />
       <FeedHeader me={me} scope={scope} onScopeChange={(next) => void switchScope(next)} />
 
       {newPostCount > 0 ? (
@@ -375,6 +551,15 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
         </div>
       ) : null}
 
+      <div
+        ref={paneRef}
+        id="feed-panel"
+        role="tabpanel"
+        aria-labelledby={`feed-tab-${scope}`}
+        data-direction={slideDirection ?? undefined}
+        onAnimationEnd={() => setSlideDirection(null)}
+        className="feed-pane flex flex-1 flex-col"
+      >
       {switching ? (
         <div aria-busy="true">
           <span role="status" className="sr-only">
@@ -507,6 +692,7 @@ export function Feed({ me, initialPosts, initialHasMore, initialFailed }: FeedPr
           ) : null}
         </>
       )}
+      </div>
 
       {/* Floating "+" composer button (56px, springy press) */}
       <div className="pointer-events-none fixed bottom-[calc(5.5rem_+_env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 justify-end px-4">

@@ -5,10 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/app/avatar";
 import { ScreenHeader } from "@/components/app/screen-header";
+import { ChatHeaderButton } from "@/components/chat/chat-header-button";
 import { useNotifications } from "@/components/notifications/notifications-provider";
-import { NotificationButton } from "@/components/push/notification-button";
 import { ActionButton } from "@/components/ui/action-button";
 import { BellIcon, CheckIcon } from "@/components/ui/icons";
+import { PullToRefresh } from "@/components/ui/pull-to-refresh";
 import { Toast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { formatPostTime } from "@/lib/feed/time";
@@ -403,12 +404,31 @@ export function NotificationsScreen({
     router.push(href);
   }
 
+  // Pull-to-refresh: reload the newest notifications page and refresh counts.
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const page = await fetchNotificationsPage(createClient(), null);
+      if (!mountedRef.current) return;
+      setNotifications(page.notifications);
+      setHasMore(page.hasMore);
+      setFailed(false);
+      setLoadMoreFailed(false);
+      setNow(Date.now());
+      void refreshUnread();
+    } catch {
+      if (mountedRef.current) {
+        showToast(t("common.refreshError"));
+      }
+    }
+  }, [refreshUnread, showToast]);
+
   const isEmpty = notifications.length === 0;
   const hasUnread = unreadCount > 0 || notifications.some((item) => !item.read_at);
   const showMarkAll = hasUnread || markingAll;
 
   return (
     <main className="flex flex-1 flex-col pb-[calc(6rem_+_env(safe-area-inset-bottom))]">
+      <PullToRefresh onRefresh={refreshNotifications} />
       <ScreenHeader
         title={t("nav.notifications")}
         right={
@@ -445,7 +465,7 @@ export function NotificationsScreen({
                 </span>
               </button>
             ) : null}
-            <NotificationButton />
+            <ChatHeaderButton />
           </div>
         }
       />

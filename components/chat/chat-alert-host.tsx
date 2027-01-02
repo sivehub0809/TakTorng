@@ -36,7 +36,9 @@ interface ChatAlertHostProps {
  * private chat topic; when someone else's message arrives outside the open,
  * visible thread it shows an in-app tappable alert (6s) and, when the browser
  * has granted notification permission, a browser notification that opens the
- * thread on click. Own messages from another tab never alert.
+ * thread on click. Own messages from another tab never alert. Alerts that
+ * arrive while the tab is hidden are queued and shown for their full duration
+ * once the tab is visible again instead of being discarded.
  *
  * On every (re)subscribe it also fetches messages sent after the server
  * snapshot so a message that lands while the page is loading or reconnecting
@@ -51,6 +53,11 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
   activeRef.current = activeConversationId;
   const alertedIdsRef = useRef<Set<string>>(new Set());
   const catchingUpRef = useRef(false);
+  // Alerts that arrived while the tab was hidden (or while another banner was
+  // still on screen) wait here and each gets its full visible duration.
+  const queueRef = useRef<ChatAlertState[]>([]);
+  const alertRef = useRef<ChatAlertState | null>(null);
+  const dequeueRef = useRef<() => void>(() => {});
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -61,9 +68,54 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
 
   useEffect(() => clearTimer, [clearTimer]);
 
+  const showAlert = useCallback(
+    (next: ChatAlertState) => {
+      clearTimer();
+      alertRef.current = next;
+      setAlert(next);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        alertRef.current = null;
+        setAlert(null);
+        dequeueRef.current();
+      }, ALERT_DURATION_MS);
+    },
+    [clearTimer],
+  );
+
+  dequeueRef.current = () => {
+    if (document.visibilityState !== "visible" || timerRef.current !== null) return;
+    const next = queueRef.current.shift();
+    if (next) showAlert(next);
+  };
+
   const dismiss = useCallback(() => {
     clearTimer();
+    alertRef.current = null;
     setAlert(null);
+    dequeueRef.current();
+  }, [clearTimer]);
+
+  // Hidden tabs cannot show a banner, so keep alerts queued and present them
+  // (for the full 6s) when the tab becomes visible. If the tab is hidden while
+  // a banner is showing, requeue it so it is not silently lost.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        dequeueRef.current();
+        return;
+      }
+      const current = alertRef.current;
+      if (current) {
+        clearTimer();
+        alertRef.current = null;
+        setAlert(null);
+        queueRef.current.unshift(current);
+        if (queueRef.current.length > 6) queueRef.current.length = 6;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [clearTimer]);
 
   const presentAlert = useCallback(
@@ -110,25 +162,28 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
         : previewBody;
       const url = `/chats/${conversationId}`;
 
+      const nextAlert: ChatAlertState = {
+        key: `${message.id}:${Date.now()}`,
+        conversationId,
+        name,
+        username: isGroup ? `group-${conversationId}` : (sender?.username ?? ""),
+        avatarUrl: isGroup ? null : (sender?.avatar_url ?? null),
+        preview,
+      };
+
       if (visible) {
-        setAlert({
-          key: `${message.id}:${Date.now()}`,
-          conversationId,
-          name,
-          username: isGroup ? `group-${conversationId}` : (sender?.username ?? ""),
-          avatarUrl: isGroup ? null : (sender?.avatar_url ?? null),
-          preview,
-        });
-        clearTimer();
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null;
-          setAlert(null);
-        }, ALERT_DURATION_MS);
+        if (alertRef.current) {
+          // One banner at a time; queue the newer one for after the current.
+          queueRef.current.push(nextAlert);
+          if (queueRef.current.length > 6) queueRef.current.shift();
+        } else {
+          showAlert(nextAlert);
+        }
       } else {
-        // A banner in a hidden tab cannot be seen; the browser notification (if
-        // permitted) is the alert. Clear any stale banner so it never appears late.
-        setAlert(null);
-        clearTimer();
+        // A banner in a hidden tab cannot be seen; queue it for when the tab
+        // becomes visible and let the browser notification fire now too.
+        queueRef.current.push(nextAlert);
+        if (queueRef.current.length > 6) queueRef.current.shift();
       }
 
       void showChatBrowserNotification({
@@ -139,7 +194,7 @@ export function ChatAlertHost({ userId, initialSinceIso }: ChatAlertHostProps) {
         url,
       });
     },
-    [clearTimer, userId],
+    [showAlert, userId],
   );
 
   // Catch up on messages sent after the server snapshot that this page missed

@@ -12,11 +12,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { useChats } from "@/components/chat/chats-provider";
 import { useNotifications } from "@/components/notifications/notifications-provider";
 import {
   BellIcon,
-  ChatIcon,
   HomeIcon,
   SearchIcon,
   UserIcon,
@@ -28,13 +26,14 @@ interface NavItem {
   href: string;
   label: MessageKey;
   Icon: typeof HomeIcon;
-  badge?: "notifications" | "chats";
+  badge?: "notifications";
 }
 
+// Chats lives in the top-right app header on every main screen, so the bottom
+// pill carries the four remaining tabs.
 const ITEMS: NavItem[] = [
   { href: "/", label: "nav.feed", Icon: HomeIcon },
   { href: "/search", label: "nav.search", Icon: SearchIcon },
-  { href: "/chats", label: "nav.chats", Icon: ChatIcon, badge: "chats" },
   { href: "/notifications", label: "nav.notifications", Icon: BellIcon, badge: "notifications" },
   { href: "/profile", label: "nav.profile", Icon: UserIcon },
 ];
@@ -61,7 +60,7 @@ interface GestureState {
 /**
  * Floating glass bottom navigation pill scoped to the max-w-md app frame.
  *
- * - Five tabs with the active bubble sliding behind the current tab (~220ms).
+ * - Four tabs with the active bubble sliding behind the current tab (~220ms).
  * - Tap switches tabs; press and drag across the bar moves the bubble with the
  *   finger and selects the tab under it on release.
  * - Hides on scroll down, returns on scroll up / at the top / on focus / route
@@ -73,7 +72,6 @@ export function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { unreadCount: notificationUnread } = useNotifications();
-  const { unreadCount: chatUnread } = useChats();
 
   const activeIndex = Math.max(
     0,
@@ -334,12 +332,12 @@ export function BottomNav() {
         onClickCapture={handleClickCapture}
         onDragStart={(event) => event.preventDefault()}
         onKeyDown={handleKeyDown}
-        className="glass-nav nav-pill pointer-events-auto relative grid w-full touch-none grid-cols-5 rounded-full border p-1 select-none"
+        className="glass-nav nav-pill pointer-events-auto relative grid w-full touch-none grid-cols-4 rounded-full border p-1 select-none"
       >
         <span
           aria-hidden="true"
           data-nav-energy={energized ? "true" : "false"}
-          className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 w-[calc((100%-0.5rem)/5)]"
+          className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 w-[calc((100%-0.5rem)/4)]"
           style={{ transform: `translate3d(${(bubblePosition * 100).toFixed(3)}%, 0, 0)` }}
         >
           <span
@@ -351,24 +349,16 @@ export function BottomNav() {
           aria-hidden="true"
           data-nav-bubble="true"
           data-dragging={dragging ? "true" : "false"}
-          className="nav-bubble pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/5)] rounded-full"
+          className="nav-bubble pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/4)] rounded-full"
           style={{ transform: `translate3d(${(bubblePosition * 100).toFixed(3)}%, 0, 0)` }}
         />
         {ITEMS.map(({ href, label, Icon, badge }, index) => {
           const active = index === activeIndex;
-          const unread =
-            badge === "notifications"
-              ? notificationUnread
-              : badge === "chats"
-                ? chatUnread
-                : 0;
+          const unread = badge === "notifications" ? notificationUnread : 0;
           const hasUnread = Boolean(badge) && unread > 0;
           const badgeText = unread > 99 ? "99+" : String(unread);
           const ariaLabel = hasUnread
-            ? t(
-                badge === "chats" ? "nav.chatsUnreadAria" : "nav.notificationsUnreadAria",
-                { count: unread },
-              )
+            ? t("nav.notificationsUnreadAria", { count: unread })
             : t(label);
           return (
             <Link
@@ -394,14 +384,7 @@ export function BottomNav() {
                   <span
                     data-unread-badge={badge}
                     aria-hidden="true"
-                    className={cn(
-                      "absolute -top-1.5 -right-2.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold",
-                      badge === "chats"
-                        ? active
-                          ? "bg-primary-foreground text-primary"
-                          : "bg-primary text-primary-foreground"
-                        : "bg-danger text-danger-foreground",
-                    )}
+                    className="absolute -top-1.5 -right-2.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-none font-bold text-danger-foreground"
                   >
                     {badgeText}
                   </span>
